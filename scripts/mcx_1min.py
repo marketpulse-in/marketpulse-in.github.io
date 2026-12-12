@@ -61,7 +61,8 @@ def main():
     frm, today = now - dt.timedelta(days=DAYS), now.date()
     summary = {"from": frm.isoformat(), "to": now.isoformat(), "band": BAND, "expiries": NEXP, "underlyings": {}}
     for name in NAMES:
-        rows = [r for r in master if r.get("exch_seg") == "MCX" and r.get("name") == name and exp(r) >= today]
+        rows = [r for r in master if r.get("exch_seg") == "MCX" and r.get("name") == name and r.get("expiry")
+                and r.get("instrumenttype") in ("FUTCOM", "OPTFUT") and exp(r) >= today]
         futs = sorted((r for r in rows if r.get("instrumenttype") == "FUTCOM"), key=exp)
         opts = [r for r in rows if r.get("instrumenttype") == "OPTFUT"]
         if not futs:
