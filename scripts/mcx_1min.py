@@ -2,7 +2,7 @@
 """1-minute candles (Angel One historical API) for MCX gold, silver and crude oil. Stdlib only.
 
 Usage: mcx_1min.py OUT_DIR [DAYS=30] [BAND=0.10] [EXPIRIES=2]
-  futures: every listed futures contract
+  futures: every listed futures contract (each fetched back until 2 empty 15-day chunks in a row)
   options: calls and puts of the EXPIRIES nearest option expiries, strikes within +/-BAND of the front futures price
 Writes OUT_DIR/<NAME>_futures.csv and OUT_DIR/<NAME>_options.csv (time in IST, open, high, low, close, volume) and
 OUT_DIR/summary.json. Angel serves only contracts that are still listed: anything that expired inside the window is missing.
@@ -42,12 +42,16 @@ def hist(key, jwt, tok, frm, to):
 
 
 def candles(key, jwt, tok, frm, to):
-    out, a = {}, frm
-    while a < to:
-        b = min(a + CHUNK, to)
-        for c in hist(key, jwt, tok, a, b):
+    """Newest chunk first, going back; stops after 2 empty chunks in a row (the contract was not listed / not trading
+    yet), so a long window costs little for contracts that are only a few months old."""
+    out, b, empty = {}, to, 0
+    while b > frm and empty < 2:
+        a = max(b - CHUNK, frm)
+        got = hist(key, jwt, tok, a, b)
+        for c in got:
             out[c[0]] = c[1:6]
-        a = b
+        empty = 0 if got else empty + 1
+        b = a
     return sorted(out.items())
 
 
