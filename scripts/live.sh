@@ -53,10 +53,13 @@ active() { local d hm; d=$(date +%u); hm=$((10#$(date +%H%M))); { [[ $d -le 5 &&
 if [[ "${LIVE_ONCE:-}" == 1 ]]; then push_live; echo "done"; exit 0; fi
 
 # 30-second ticks (indices + straddles) for the whole run; it also publishes each 15-minute snapshot
-TICK=""
+TICK=""; OFLOW=""
 if [[ -n "${ANGEL_API_KEY:-}" ]]; then
   python3 -I scripts/tick.py /tmp/base $(( START + 345 * 60 )) &
   TICK=$!
+  # order flow: Nifty / Bank Nifty futures from the websocket feed -> `of` branch (scripts/orderflow.py)
+  python3 -I scripts/orderflow.py $(( START + 345 * 60 )) &
+  OFLOW=$!
 fi
 
 # GitHub's cron does not fire reliably for this repo, so each run loops for ~5h45m (refreshing every 15 minutes while
@@ -69,5 +72,6 @@ while (( $(date +%s) - START < 345 * 60 )); do
   sleep $(( nxt - now ))
 done
 [[ -n "$TICK" ]] && kill "$TICK" 2>/dev/null
+[[ -n "${OFLOW:-}" ]] && kill "$OFLOW" 2>/dev/null
 if [[ -n "${GH_TOKEN:-}" ]]; then gh workflow run live.yml --ref main && echo "chained next run"; fi
 echo "done"

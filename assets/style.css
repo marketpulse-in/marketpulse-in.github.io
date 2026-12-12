@@ -369,3 +369,17 @@ li.sym-link:hover .nm small, #lv-heat > .sym-link:hover .hn { color: var(--accen
 .sd-ax { font: 11px var(--f-mono); fill: var(--muted); }
 .sd-foot { margin: 8px 0 0; font-size: 12px; }
 @media (max-width: 640px) { .sym-dlg { padding: 14px 12px 10px; } .sd-head { grid-template-columns: 1fr auto; } .sd-px { grid-column: 1; grid-row: 2; text-align: left; } .sd-x { grid-column: 2; grid-row: 1; } }
+
+/* ---------- order flow page (assets/orderflow.js) ---------- */
+.of-ax { font: 11px var(--f-mono); fill: var(--muted); }
+.of-n { font: 11px var(--f-mono); fill: var(--ink); }
+.of-ns { fill: var(--down); }
+.of-nb { fill: var(--up); }
+.of-x { fill: var(--faint); }
+.of-cell { fill: var(--surface-2); }
+.of-cell.of-cb { fill: color-mix(in srgb, var(--up) 30%, var(--surface)); }
+.of-cell.of-cs { fill: color-mix(in srgb, var(--down) 30%, var(--surface)); }
+.of-nav { margin: 0 0 8px; }
+.of-nav .chip:disabled { opacity: .4; cursor: default; }
+.of-help { margin: 0; padding-left: 18px; display: grid; gap: 8px; font-size: 13px; line-height: 1.55; }
+#of-day { font: 13px var(--f-body); color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; }

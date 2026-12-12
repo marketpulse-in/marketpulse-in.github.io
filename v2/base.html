@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="assets/fonts.css?v=202612072000">
-<link rel="stylesheet" href="assets/style.css?v=202612121900">
+<link rel="stylesheet" href="assets/style.css?v=202612122100">
 <script>
   try { const t = localStorage.getItem('mp-theme'); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch (e) {}
 </script>
@@ -42,6 +42,7 @@
       <a href="#cash">Cash market</a>
       <a href="#deals">Bulk &amp; block deals</a>
       <a href="#fno">F&amp;O positioning</a>
+      <a href="#orderflow">Order flow</a>
       <a href="#skew">Volatility skew</a>
       <a href="#mcx">MCX commodities</a>
       <a href="#ipo">IPOs &amp; GMP</a>
@@ -617,6 +618,62 @@
   </section>
 
   <!-- ================= BACKTEST ================= -->
+  <section class="page" data-page="orderflow" hidden>
+    <div class="page-head">
+      <span class="eyebrow">Order flow</span>
+      <h1>Who is buying and selling Nifty futures</h1>
+      <p class="lede">Live order flow for the Nifty and Bank Nifty near-month futures: how much traded at the ask (buyers lifting offers) versus at the bid (sellers hitting bids), at every price, minute by minute. Built from the exchange feed during market hours, 09:15–15:30 IST.</p>
+      <p class="note" id="of-updated">Loading…</p>
+    </div>
+    <div class="controls">
+      <div class="seg" id="of-inst" role="group" aria-label="Contract"><button type="button" data-v="NIFTY" aria-pressed="true">Nifty</button><button type="button" data-v="BANKNIFTY">Bank Nifty</button></div>
+      <div class="seg" id="of-tf" role="group" aria-label="Bar size"><button type="button" data-v="1" aria-pressed="true">1 min</button><button type="button" data-v="3">3 min</button><button type="button" data-v="5">5 min</button><button type="button" data-v="15">15 min</button></div>
+      <select id="of-day" aria-label="Session"></select>
+    </div>
+    <p class="note" id="of-empty" hidden>No order flow for this session yet. Collection runs on NSE trading days from 09:15 IST; this page fills in within a minute of the open.</p>
+    <div id="of-body" hidden>
+      <div class="kpis" id="of-kpis"></div>
+      <div class="card">
+        <div class="card-head"><h2>Footprint</h2><span class="note" id="of-foot-note"></span></div>
+        <div class="controls of-nav"><button type="button" class="chip" id="of-older">◀ Earlier</button><button type="button" class="chip" id="of-newer">Later ▶</button></div>
+        <div class="chart" id="of-foot"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Price and cumulative delta</h2><span class="note">Cumulative delta = running total of lots bought at the ask minus lots sold at the bid</span></div>
+        <div class="chart" id="of-cvd"></div>
+      </div>
+      <div class="grid g2">
+        <div class="card">
+          <div class="card-head"><h2>Delta per bar</h2><span class="note">Lots bought minus lots sold</span></div>
+          <div class="chart" id="of-delta"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Order book imbalance</h2><span class="note">Resting bids vs offers in the best 5 levels</span></div>
+          <div class="chart" id="of-imb"></div>
+        </div>
+      </div>
+      <div class="grid g2">
+        <div class="card">
+          <div class="card-head"><h2>Volume profile</h2><span class="note" id="of-prof-note"></span></div>
+          <div class="chart" id="of-prof"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Large prints</h2><span class="note" id="of-big-note"></span></div>
+          <div class="tbl-wrap short"><table id="of-big"></table></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>How to read this</h2></div>
+        <ul class="note of-help">
+          <li><strong>Footprint</strong>: each column is one bar; each cell is a price row showing lots <span class="down">sold at the bid</span> × lots <span class="up">bought at the ask</span>. A green cell means buyers outnumbered sellers 3 to 1 at that price, red the reverse; stronger shading = more volume. The boxed cell is the bar's busiest price. The candle sits on the left edge, the bar's delta underneath.</li>
+          <li><strong>Delta</strong> rising with price confirms the move; price making new highs while cumulative delta falls (or new lows while it rises) is a <em>divergence</em>, often seen before reversals.</li>
+          <li><strong>Book imbalance</strong> shows resting limit orders, which can be pulled at any time; traded delta shows what actually happened.</li>
+          <li><strong>Open interest</strong> read with price: price up + OI up = long build-up, price down + OI up = short build-up, price up + OI down = short covering, price down + OI down = long unwinding.</li>
+          <li><strong>Method</strong>: the feed sends a snapshot on every change. Each rise in traded volume is counted as a buy if it printed at or above the previous best offer, as a sell at or below the previous best bid, otherwise by the direction of the last price move. One snapshot can bundle several trades, so treat the split as a close estimate, not an exchange record. A gap of a few seconds can occur when the collector restarts. For information only, not trading advice.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
   <section class="page" data-page="ipo" hidden>
     <div class="page-head">
       <span class="eyebrow">IPOs &amp; GMP</span>
@@ -878,9 +935,10 @@
 <div id="tip" hidden></div>
 
 <script src="assets/vendor/d3.min.js?v=7.8.5"></script>
-<script src="assets/app.js?v=202612121900"></script>
+<script src="assets/app.js?v=202612122100"></script>
 <script src="assets/backtest.js?v=202612091500"></script>
 <script src="assets/ipo.js?v=202612102200"></script>
+<script src="assets/orderflow.js?v=202612122100"></script>
 <script src="assets/chart.js?v=202612121900"></script>
 <script src="assets/paper.js?v=202612121130"></script>
 </body>

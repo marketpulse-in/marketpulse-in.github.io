@@ -155,8 +155,7 @@ class Book:
         return self.bars[-1]
 
     def on(self, p, now_s):
-        t = int(p["ltt"] / 1000) if p["ltt"] > 1e11 else int(p["ltt"]) if p["ltt"] > 1e9 else now_s
-        if abs(t - now_s) > 900: t = now_s
+        t = now_s   # receive time: last-trade time goes stale on depth-only packets
         B = self.bar(t)
         px = p["ltp"]
         if px <= 0: return
