@@ -1,6 +1,6 @@
 /* MarketPulse — stock chart popup.
    Any stock symbol on the site (tags, tables, lists, heatmap, calendar, guidance, concalls) opens a 5-year daily
-   price chart: candles or line, 1M–5Y, volume, 50/200-day averages. Plus a "Find a stock" search in the top bar.
+   price chart: candles or line, 1M–5Y, volume, 50/200-day averages. Plus the site search in the top bar (stocks, indices, pages).
    Data: the `px` branch (scripts/px_data.py, nightly from Yahoo Finance), read from raw.githubusercontent.
    Tabs: Price chart · Holding pattern (`hold` branch, scripts/hold_data.py: quarterly shareholding + holders named
    in the exchange filings, which only name holders above 1%) · Mutual funds (`mf` branch, scripts/mf_holdings.py:
@@ -68,24 +68,130 @@
   });
 
   // ------------------------------------------------------------ search box in the top bar
+  // One box for stocks (all ~3,000 NSE main-board + SME), the site's pages and the live indices. Ranked matching on
+  // symbol, company name, word starts and initials, plus common short names (SBI, L&T, HUL...). Keyboard: "/" or
+  // Ctrl/Cmd+K to focus, arrows, Enter, Esc. Empty box: recent searches and popular stocks. Each stock row also opens
+  // straight to its Holding pattern or Mutual funds tab.
+  const ALIAS = { SBI: 'SBIN', 'L&T': 'LT', LNT: 'LT', HUL: 'HINDUNILVR', AIRTEL: 'BHARTIARTL', BAJAJ: 'BAJFINANCE', MARUTI: 'MARUTI', 'M&M': 'M&M', MAHINDRA: 'M&M',
+    KOTAK: 'KOTAKBANK', HDFC: 'HDFCBANK', ICICI: 'ICICIBANK', AXIS: 'AXISBANK', INFOSYS: 'INFY', WIPRO: 'WIPRO', ITC: 'ITC', ONGC: 'ONGC', TATAMOTORS: 'TMPV',
+    ADANI: 'ADANIENT', PAYTM: 'PAYTM', ZOMATO: 'ETERNAL', ETERNAL: 'ETERNAL', NYKAA: 'NYKAA', LIC: 'LICI', IRCTC: 'IRCTC', HAL: 'HAL', BEL: 'BEL', DMART: 'DMART', JIO: 'JIOFIN' };
+  const POPULAR = ['RELIANCE', 'HDFCBANK', 'TCS', 'INFY', 'ICICIBANK', 'SBIN', 'BHARTIARTL', 'ITC'];
+  const clean = (n) => (n || '').replace(/\s+(Limited|Ltd\.?)$/i, '').replace(/\s+/g, ' ').trim();
+  let LIVE_IDX = [];
+  document.addEventListener('mp:live', (e) => { LIVE_IDX = ((e.detail || {}).indices || []).filter((x) => x && x.name && x.last > 0); });
   function addSearch() {
     const tools = document.querySelector('.bar .tools'); if (!tools || document.getElementById('sym-q')) return;
     const f = el('form', 'sym-find'); f.setAttribute('role', 'search');
-    const i = el('input'); i.id = 'sym-q'; i.type = 'search'; i.placeholder = 'Find a stock'; i.setAttribute('list', 'sym-list'); i.autocomplete = 'off'; i.setAttribute('aria-label', 'Find a stock and open its price chart');
-    const dl = el('datalist'); dl.id = 'sym-list';
-    f.append(i, dl); tools.prepend(f);
-    let filled = false;
-    const fill = () => loadIndex().then((m) => { if (filled) return; filled = true; dl.replaceChildren(...[...m].map(([s, x]) => { const o = el('option'); o.value = `${s} — ${x.n}`; return o; })); });
-    i.addEventListener('focus', fill, { once: true });
-    const go = () => {
-      const q = i.value.trim(); if (!q || !IDX) return;
-      const s = q.split(' — ')[0].toUpperCase();
-      let hit = IDX.has(s) ? s : null;
-      if (!hit) { const ql = q.toLowerCase(); for (const [k, x] of IDX) if (x.n.toLowerCase().includes(ql) || k.toLowerCase().startsWith(ql)) { hit = k; break; } }
-      if (hit) { open(hit); i.value = ''; i.blur(); }
+    const i = el('input'); i.id = 'sym-q'; i.type = 'search'; i.placeholder = 'Search stocks, indices, pages'; i.autocomplete = 'off'; i.spellcheck = false;
+    i.setAttribute('aria-label', 'Search stocks, indices and pages'); i.setAttribute('role', 'combobox'); i.setAttribute('aria-expanded', 'false'); i.setAttribute('aria-controls', 'sym-res'); i.setAttribute('aria-autocomplete', 'list');
+    const kbd = el('kbd', 'sf-kbd', '/');
+    const x = el('button', 'sf-x', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Close search');
+    const panel = el('div', 'sf-panel'); panel.id = 'sym-res'; panel.setAttribute('role', 'listbox'); panel.hidden = true;
+    f.append(i, kbd, x, panel); tools.prepend(f);
+    let rows = [], sel = 0, words = null;
+    const recentGet = () => { try { return JSON.parse(localStorage.getItem('mp-recent') || '[]'); } catch (e) { return []; } };
+    const recentAdd = (s) => { try { localStorage.setItem('mp-recent', JSON.stringify([s, ...recentGet().filter((r) => r !== s)].slice(0, 6))); } catch (e) { /* private mode */ } };
+    const pages = () => [...document.querySelectorAll('.nav a[href^="#"]')].map((a) => ({ label: a.textContent.trim(), href: a.getAttribute('href') }));
+    function prep() {   // lower-cased name, its words and initials, once
+      if (words || !IDX) return;
+      words = new Map();
+      for (const [s, v] of IDX) { const n = clean(v.n).toLowerCase(); const w = n.split(/[\s\-.&()]+/).filter(Boolean); words.set(s, { n, w, ini: w.map((t) => t[0]).join('') }); }
+    }
+    function scoreStock(s, q, Q, toks) {
+      const m = words.get(s); if (!m) return 0;
+      if (s === Q) return 1000;
+      if (ALIAS[Q.replace(/\s/g, '')] === s) return 950;
+      if (s.startsWith(Q)) return 800 - s.length;
+      if (m.n.startsWith(q)) return 700 - m.n.length / 100;
+      if (toks.length > 1 && toks.every((t) => m.w.some((w) => w.startsWith(t)))) return 600;
+      if (m.w.some((w) => w.startsWith(q))) return 560;
+      if (q.length >= 2 && m.ini.startsWith(q.replace(/\s/g, ''))) return 500;
+      if (q.length >= 3 && s.includes(Q)) return 400;
+      if (q.length >= 3 && m.n.includes(q)) return 300;
+      return 0;
+    }
+    const hl = (text, q) => {   // highlight the matched part
+      const span = el('span'); if (!q) { span.textContent = text; return span; }
+      const k = text.toLowerCase().indexOf(q.toLowerCase());
+      if (k < 0) { span.textContent = text; return span; }
+      span.append(text.slice(0, k), el('mark', '', text.slice(k, k + q.length)), text.slice(k + q.length)); return span;
     };
-    i.addEventListener('change', () => { if (i.value.includes(' — ')) go(); });
-    f.addEventListener('submit', (e) => { e.preventDefault(); go(); });
+    function render() {
+      const q = i.value.trim().toLowerCase(), Q = q.toUpperCase(), toks = q.split(/\s+/).filter(Boolean);
+      const groups = [];
+      if (!q) {
+        const rec = recentGet().filter((s) => IDX && IDX.has(s));
+        if (rec.length) groups.push(['Recent', rec.map((s) => ({ kind: 'stock', s }))]);
+        groups.push(['Popular', POPULAR.filter((s) => IDX && IDX.has(s) && !rec.includes(s)).map((s) => ({ kind: 'stock', s }))]);
+      } else {
+        prep();
+        const st = []; if (words) for (const s of words.keys()) { const sc = scoreStock(s, q, Q, toks); if (sc) st.push([sc, s]); }
+        st.sort((a, b) => b[0] - a[0] || a[1].localeCompare(b[1]));
+        // indices and pages: a word that starts with the query is a strong match, text inside a word a weak one
+        const textScore = (label, strong) => { const l = label.toLowerCase(); return l === q ? strong + 100 : toks.every((t) => l.split(/[\s&\/()-]+/).some((w) => w.startsWith(t))) ? strong : l.includes(q) ? 350 : 0; };
+        const ix = LIVE_IDX.map((x) => [textScore(x.name, 620), x]).filter(([sc]) => sc).sort((a, b) => b[0] - a[0]).slice(0, 4);
+        const pg = pages().map((p) => [textScore(p.label, 650), p]).filter(([sc]) => sc).sort((a, b) => b[0] - a[0]).slice(0, 3);
+        const G = [];
+        if (st.length) G.push([st[0][0], `Stocks${st.length > 8 ? ` · top 8 of ${st.length}` : ''}`, st.slice(0, 8).map(([, s]) => ({ kind: 'stock', s }))]);
+        if (ix.length) G.push([ix[0][0], 'Indices', ix.map(([, x]) => ({ kind: 'index', x }))]);
+        if (pg.length) G.push([pg[0][0], 'Pages', pg.map(([, p]) => ({ kind: 'page', p }))]);
+        G.sort((a, b) => b[0] - a[0]).forEach(([, t, items]) => groups.push([t, items]));
+      }
+      rows = []; panel.replaceChildren();
+      groups.forEach(([title, items]) => {
+        if (!items.length) return;
+        panel.append(el('div', 'sf-h', title));
+        items.forEach((it) => {
+          const r = el('div', 'sf-row'); r.setAttribute('role', 'option'); r.id = 'sf-' + rows.length; const k = rows.length;
+          if (it.kind === 'stock') {
+            const v = IDX.get(it.s) || {};
+            const main = el('div', 'sf-main'); main.append(el('b', 'sf-sym'), el('span', 'sf-nm'));
+            main.firstChild.append(hl(it.s, Q)); main.lastChild.append(hl(clean(v.n), q));
+            const acts = el('div', 'sf-acts');
+            [['hold', 'Holdings'], ['mf', 'Mutual funds']].forEach(([tab, lbl]) => { const b = el('button', 'sf-act', lbl); b.type = 'button'; b.tabIndex = -1; b.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); pick(it, tab); }); acts.append(b); });
+            r.append(main, acts); r.title = `Open the price chart of ${clean(v.n)}`;
+          } else if (it.kind === 'index') {
+            const main = el('div', 'sf-main'); main.append(el('b', 'sf-sym'), el('span', 'sf-nm', 'Index · live page'));
+            main.firstChild.append(hl(it.x.name, q));
+            const val = el('div', 'sf-val'); const c = it.x.chg_pct;
+            val.append(el('span', '', F.inr(it.x.last)), el('span', c >= 0 ? 'up' : 'down', c == null ? '' : `${c >= 0 ? '+' : '−'}${Math.abs(c).toFixed(2)}%`));
+            r.append(main, val);
+          } else {
+            const main = el('div', 'sf-main'); main.append(el('b', 'sf-sym'), el('span', 'sf-nm', 'Page'));
+            main.firstChild.append(hl(it.p.label, q)); r.append(main, el('span', 'sf-go', '→'));
+          }
+          r.addEventListener('mousedown', (e) => { e.preventDefault(); pick(it); });
+          r.addEventListener('mousemove', () => { if (sel !== k) { sel = k; markSel(); } });
+          rows.push({ r, it }); panel.append(r);
+        });
+      });
+      if (!rows.length) panel.append(el('div', 'sf-empty', IDX ? `No stock, index or page matches “${i.value.trim()}”.` : 'Loading the stock list…'));
+      panel.append(el('div', 'sf-foot', '↑↓ to move · Enter to open · Esc to close'));
+      sel = 0; markSel(); show(true);
+    }
+    function markSel() { rows.forEach(({ r }, k) => r.classList.toggle('on', k === sel)); i.setAttribute('aria-activedescendant', rows[sel] ? rows[sel].r.id : ''); if (rows[sel]) rows[sel].r.scrollIntoView({ block: 'nearest' }); }
+    function show(on) { panel.hidden = !on; f.classList.toggle('open', on); i.setAttribute('aria-expanded', on ? 'true' : 'false'); document.body.classList.toggle('sf-lock', on && innerWidth <= 640); }
+    function close() { show(false); i.value = ''; i.blur(); }
+    function pick(it, tab) {
+      if (!it) return;
+      if (it.kind === 'stock') { recentAdd(it.s); close(); open(it.s, tab); }
+      else if (it.kind === 'index') { close(); location.hash = '#live'; }
+      else { close(); location.hash = it.p.href; }
+    }
+    i.addEventListener('focus', () => { loadIndex().then(() => { if (document.activeElement === i) render(); }); render(); });
+    i.addEventListener('input', render);
+    i.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== i) show(false); }, 120));
+    i.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (rows.length) { sel = (sel + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length; markSel(); } }
+      else if (e.key === 'Escape') { e.preventDefault(); close(); }
+    });
+    f.addEventListener('submit', (e) => { e.preventDefault(); if (rows[sel]) pick(rows[sel].it); });
+    x.addEventListener('mousedown', (e) => { e.preventDefault(); close(); });
+    document.addEventListener('keydown', (e) => {
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName) || (e.target || {}).isContentEditable;
+      const ctrlK = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !document.documentElement.classList.contains('v-terminal');   // the terminal design has its own Ctrl+K palette
+      if ((e.key === '/' && !typing) || ctrlK) { e.preventDefault(); i.focus(); }
+    });
   }
 
   // ------------------------------------------------------------ dialog
