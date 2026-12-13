@@ -502,3 +502,34 @@ a.mt-item:hover { background: var(--line); }
 .st-dlg .ax { font: 11px var(--f-mono); fill: var(--muted); }
 .card-head .st-guide { flex: none; }
 html body .st-dlg .kpis .kpi .v { font-size: 21px; line-height: 1.25; overflow-wrap: anywhere; }
+
+/* Financials tab of the stock popup (chart.js paintFin) */
+.fn-top { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); border-top: 1px solid var(--line); border-left: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin: 4px 0 12px; }
+.fn-k { background: var(--surface); border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 8px 12px; display: flex; flex-direction: column; gap: 2px; }
+.fn-k span { font-size: 11.5px; color: var(--muted); }
+.fn-k b { font: 600 15px/1.3 var(--f-mono); }
+.fn-about { font-size: 13.5px; color: var(--muted); margin: 0 0 10px; }
+.fn-pc { display: grid; grid-template-columns: 1fr 1fr; gap: 0 20px; margin-bottom: 8px; }
+.fn-pc h4 { margin: 0 0 4px; font-size: 13px; } .fn-pc h4.up { color: var(--up); } .fn-pc h4.down { color: var(--down); }
+.fn-pc ul { margin: 0; padding-left: 18px; font-size: 13px; } .fn-pc li { margin: 2px 0; }
+@media (max-width: 640px) { .fn-pc { grid-template-columns: 1fr; gap: 8px; } }
+.fn-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 14px 0 6px; }
+.fn-seg { flex-wrap: wrap; }
+.fn-basis { margin-left: auto; }
+.fn-chart { margin: 4px 0 6px; } .fn-ax { font: 10.5px var(--f-mono); fill: var(--muted); }
+.fn-lg { display: flex; gap: 14px; } .fn-lg i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.fn-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
+.fn-tbl { border-collapse: collapse; font: 12.5px/1.35 var(--f-mono); font-variant-numeric: tabular-nums; min-width: 100%; }
+.fn-tbl th, .fn-tbl td { padding: 6px 10px; white-space: nowrap; text-align: right; border-bottom: 1px solid var(--grid); }
+.fn-tbl thead th { font: 600 11.5px var(--f-body); color: var(--muted); background: var(--surface); }
+html body .sym-dlg .fn-tbl th { text-transform: none; letter-spacing: normal; }
+.fn-tbl tbody th { text-align: left; font: 12.5px var(--f-body); color: var(--ink); position: sticky; left: 0; background: var(--surface); box-shadow: 1px 0 0 var(--line); z-index: 1; }
+.fn-tbl thead th:first-child { position: sticky; left: 0; z-index: 2; }
+.fn-tbl tr.key th, .fn-tbl tr.key td { font-weight: 600; }
+.fn-tbl td.neg { color: var(--down); }
+.fn-tbl .last { background: var(--accent-soft); }
+.fn-growth { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin: 14px 0 6px; }
+.fn-g { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+.fn-g h4 { margin: 0 0 6px; font-size: 12.5px; }
+.fn-gr { display: flex; justify-content: space-between; font-size: 12.5px; padding: 1px 0; } .fn-gr span { color: var(--muted); }
+.fn-gr b.down { color: var(--down); }

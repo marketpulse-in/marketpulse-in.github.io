@@ -2,7 +2,8 @@
    Any stock symbol on the site (tags, tables, lists, heatmap, calendar, guidance, concalls) opens a 5-year daily
    price chart: candles or line, 1M–5Y, volume, 50/200-day averages. Plus the site search in the top bar (stocks, indices, pages).
    Data: the `px` branch (scripts/px_data.py, nightly from Yahoo Finance), read from raw.githubusercontent.
-   Tabs: Price chart · Holding pattern (`hold` branch, scripts/hold_data.py: quarterly shareholding + holders named
+   Tabs: Price chart · Financials (same `hold` branch, f/<SYM>.json: Screener-style results, P&L, balance sheet, cash
+   flow, ratios) · Holding pattern (`hold` branch, scripts/hold_data.py: quarterly shareholding + holders named
    in the exchange filings, which only name holders above 1%) · Mutual funds (`mf` branch, scripts/mf_holdings.py:
    every scheme's holding from the AMCs' monthly portfolio disclosures, however small). */
 (() => {
@@ -17,6 +18,7 @@
   const loadHold = (s) => getJ(HOLD + 'h/' + encodeURIComponent(s) + '.json');
   const loadMf = (s) => getJ(MF + 'm/' + encodeURIComponent(s) + '.json');
   const loadMfIdx = () => getJ(MF + 'index.json');
+  const loadFin = (s) => getJ(HOLD + 'f/' + encodeURIComponent(s) + '.json');
   const loadIndex = () => idxP || (idxP = fetch(PX + 'index.json').then((r) => (r.ok ? r.json() : { rows: [] })).then((j) => {
     IDX = new Map(j.rows.map((r) => [r[0], { n: r[1], last: r[2] }])); IDX.asof = j.asof; return IDX;
   }).catch(() => { IDX = new Map(); return IDX; }));
@@ -148,7 +150,7 @@
             const main = el('div', 'sf-main'); main.append(el('b', 'sf-sym'), el('span', 'sf-nm'));
             main.firstChild.append(hl(it.s, Q)); main.lastChild.append(hl(clean(v.n), q));
             const acts = el('div', 'sf-acts');
-            [['hold', 'Holdings'], ['mf', 'Mutual funds']].forEach(([tab, lbl]) => { const b = el('button', 'sf-act', lbl); b.type = 'button'; b.tabIndex = -1; b.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); pick(it, tab); }); acts.append(b); });
+            [['fin', 'Financials'], ['hold', 'Holdings'], ['mf', 'Mutual funds']].forEach(([tab, lbl]) => { const b = el('button', 'sf-act', lbl); b.type = 'button'; b.tabIndex = -1; b.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); pick(it, tab); }); acts.append(b); });
             r.append(main, acts); r.title = `Open the price chart of ${clean(v.n)}`;
           } else if (it.kind === 'index') {
             const main = el('div', 'sf-main'); main.append(el('b', 'sf-sym'), el('span', 'sf-nm', 'Index · live page'));
@@ -196,7 +198,7 @@
 
   // ------------------------------------------------------------ dialog
   const RANGES = [['1M', 31], ['3M', 92], ['6M', 183], ['1Y', 366], ['3Y', 1096], ['5Y', 1830]];
-  const st = { sym: null, range: localGet('mp-ch-range', '1Y'), kind: localGet('mp-ch-kind', 'candle'), bars: null, tab: 'px', hold: null, mf: null, mfIdx: null, mfQ: '', mfAmc: '' };
+  const st = { sym: null, range: localGet('mp-ch-range', '1Y'), kind: localGet('mp-ch-kind', 'candle'), bars: null, tab: 'px', hold: null, mf: null, fin: null, finTab: 'quarters', mfIdx: null, mfQ: '', mfAmc: '' };
   function localGet(k, d) { try { return localStorage.getItem(k) || d; } catch (e) { return d; } }
   function localSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } }
   let dlg;
@@ -210,6 +212,7 @@
       </div>
       <div class="sd-tabs" role="tablist" aria-label="Stock views">
         <button type="button" role="tab" data-tab="px" id="sd-t-px" aria-controls="sd-p-px">Price chart</button>
+        <button type="button" role="tab" data-tab="fin" id="sd-t-fin" aria-controls="sd-p-fin">Financials</button>
         <button type="button" role="tab" data-tab="hold" id="sd-t-hold" aria-controls="sd-p-hold">Holding pattern</button>
         <button type="button" role="tab" data-tab="mf" id="sd-t-mf" aria-controls="sd-p-mf">Mutual funds</button>
       </div>
@@ -223,6 +226,7 @@
       <div class="sd-plot"></div>
       <p class="note sd-foot"></p>
       </div>
+      <div class="sd-pane" data-pane="fin" id="sd-p-fin" role="tabpanel" aria-labelledby="sd-t-fin" hidden></div>
       <div class="sd-pane" data-pane="hold" id="sd-p-hold" role="tabpanel" aria-labelledby="sd-t-hold" hidden></div>
       <div class="sd-pane" data-pane="mf" id="sd-p-mf" role="tabpanel" aria-labelledby="sd-t-mf" hidden></div>`;
     document.body.append(dlg);
@@ -234,23 +238,23 @@
     dlg.querySelectorAll('.sd-tabs button').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
     dlg.querySelector('.sd-tabs').addEventListener('keydown', (e) => {
       if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-      const tabs = ['px', 'hold', 'mf']; const i = (tabs.indexOf(st.tab) + (e.key === 'ArrowRight' ? 1 : 2)) % 3;
+      const tabs = ['px', 'fin', 'hold', 'mf']; const i = (tabs.indexOf(st.tab) + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length;
       setTab(tabs[i]); dlg.querySelector(`.sd-tabs [data-tab="${tabs[i]}"]`).focus();
     });
-    addEventListener('resize', () => { if (!dlg.open) return; if (st.tab === 'px') paint(); else if (st.tab === 'hold') paintHold(); });
+    addEventListener('resize', () => { if (!dlg.open) return; if (st.tab === 'px') paint(); else if (st.tab === 'hold') paintHold(); else if (st.tab === 'fin') paintFin(); });
   }
   function setTab(t) {
     st.tab = t;
     dlg.querySelectorAll('.sd-tabs button').forEach((b) => { const on = b.dataset.tab === t; b.setAttribute('aria-selected', on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1; });
     dlg.querySelectorAll('.sd-pane').forEach((p) => { p.hidden = p.dataset.pane !== t; });
     if (st.sym) { const h = location.hash.replace(/[?&]tab=[^&]*/, ''); if (h.includes('chart=')) history.replaceState(null, '', h + (t === 'px' ? '' : '&tab=' + t)); }
-    if (t === 'px') paint(); else if (t === 'hold') showHold(); else showMf();
+    if (t === 'px') paint(); else if (t === 'fin') showFin(); else if (t === 'hold') showHold(); else showMf();
   }
   async function open(sym, tab) {
     if (!dlg) build();
     await loadIndex();
-    st.sym = sym; st.bars = null; st.hold = null; st.mf = null; st.mfQ = ''; st.mfAmc = '';
-    dlg.querySelector('[data-pane="hold"]').replaceChildren(); dlg.querySelector('[data-pane="mf"]').replaceChildren();
+    st.sym = sym; st.bars = null; st.hold = null; st.mf = null; st.fin = null; st.mfQ = ''; st.mfAmc = '';
+    dlg.querySelector('[data-pane="fin"]').replaceChildren(); dlg.querySelector('[data-pane="hold"]').replaceChildren(); dlg.querySelector('[data-pane="mf"]').replaceChildren();
     const info = IDX.get(sym) || { n: sym };
     dlg.querySelector('#sym-title').textContent = info.n;
     dlg.querySelector('.sd-sub').replaceChildren(el('span', 'sd-sym', sym), document.createTextNode(' · NSE · daily'));
@@ -260,7 +264,7 @@
     const foot = dlg.querySelector('.sd-foot'); foot.replaceChildren(document.createTextNode('Daily prices from Yahoo Finance, adjusted for splits and bonuses (not dividends), refreshed every trading evening. '));
     const a = el('a', null, 'Open on NSE ↗'); a.href = nse; a.target = '_blank'; a.rel = 'noopener'; foot.append(a);
     if (!dlg.open) dlg.showModal();
-    setTab(tab && ['hold', 'mf'].includes(tab) ? tab : 'px');
+    setTab(tab && ['fin', 'hold', 'mf'].includes(tab) ? tab : 'px');
     try { st.bars = await loadSym(sym); } catch (e) { if (st.sym === sym) dlg.querySelector('.sd-plot').replaceChildren(el('p', 'err', 'No price history for this stock yet. New listings and renamed symbols appear after the next nightly update.')); return; }
     if (st.sym !== sym) return;
     const B = st.bars; const L = B[B.length - 1], P = B[B.length - 2];
@@ -370,6 +374,111 @@
   const lastIdx = (a) => { for (let i = a.length - 1; i >= 0; i--) if (a[i] != null) return i; return -1; };
   const cr = (v) => (v == null ? '—' : v >= 1e7 * 1000 ? '₹' + (v / 1e7).toLocaleString('en-IN', { maximumFractionDigits: 0 }) + ' Cr' : '₹' + (v / 1e7).toLocaleString('en-IN', { maximumFractionDigits: 1 }) + ' Cr');
   const sh = (v) => { if (v == null) return '—'; const a = Math.abs(v); return a >= 1e7 ? (v / 1e7).toFixed(2) + ' Cr' : a >= 1e5 ? (v / 1e5).toFixed(2) + ' L' : Math.round(v).toLocaleString('en-IN'); };
+
+  // ------------------------------------------------------------ Financials tab (hold branch f/<SYM>.json, scripts/hold_data.py)
+  const FIN_TABS = [['quarters', 'Quarterly results'], ['pl', 'Profit & loss'], ['bs', 'Balance sheet'], ['cf', 'Cash flow'], ['ratios', 'Ratios']];
+  const TOP_ORDER = [['Market Cap', '₹', ' Cr'], ['Current Price', '₹', ''], ['High / Low', '₹', ''], ['Stock P/E', '', ''], ['Book Value', '₹', ''],
+    ['Dividend Yield', '', '%'], ['ROCE', '', '%'], ['ROE', '', '%'], ['Face Value', '₹', '']];
+  const fnum = (v, pct) => {
+    if (v == null) return '';
+    if (pct) return `${v}%`;
+    return Math.abs(v) >= 100 || Number.isInteger(v) ? Math.round(v).toLocaleString('en-IN') : v.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+  };
+  async function showFin() {
+    const pane = dlg.querySelector('[data-pane="fin"]'); const sym = st.sym;
+    if (st.fin && st.fin.s === sym) { paintFin(); return; }
+    pane.replaceChildren(el('p', 'note sd-wait', 'Loading financials…'));
+    const f = await loadFin(sym);
+    if (st.sym !== sym) return;
+    if (!f || !f.t || !f.t.pl) {
+      pane.replaceChildren(el('p', 'err', 'No financials for this stock yet. They are filled in company by company (largest first) over about a week, then refreshed every two weeks, or every few days while quarterly results are being filed.'));
+      return;
+    }
+    st.fin = f; paintFin();
+  }
+  function paintFin() {
+    const f = st.fin; if (!f || st.tab !== 'fin') return;
+    const pane = dlg.querySelector('[data-pane="fin"]'); pane.replaceChildren();
+    // key numbers
+    const top = el('div', 'fn-top');
+    TOP_ORDER.forEach(([k, pre, suf]) => {
+      const v = (f.top || {})[k]; if (v == null) return;
+      const txt = Array.isArray(v) ? v.map((x) => pre + fnum(x)).join(' / ') : pre + fnum(v) + suf;
+      const d = el('div', 'fn-k'); d.append(el('span', '', k), el('b', 'num', txt)); top.append(d);
+    });
+    if (top.childNodes.length) pane.append(top);
+    if (f.about) pane.append(el('p', 'fn-about', f.about));
+    if ((f.pros || []).length || (f.cons || []).length) {
+      const pc = el('div', 'fn-pc');
+      [['pros', 'Pros', 'up'], ['cons', 'Cons', 'down']].forEach(([k, t, c]) => {
+        const box = el('div'); box.append(el('h4', c, t));
+        const ul = el('ul'); (f[k] || []).forEach((x) => ul.append(el('li', '', x)));
+        if (!(f[k] || []).length) ul.append(el('li', 'note', 'None flagged'));
+        box.append(ul); pc.append(box);
+      });
+      pane.append(pc);
+    }
+    // statement picker
+    const avail = FIN_TABS.filter(([k]) => f.t[k]);
+    if (!avail.some(([k]) => k === st.finTab)) st.finTab = avail[0][0];
+    const seg = el('div', 'seg fn-seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Statement');
+    avail.forEach(([k, t]) => { const b = el('button', '', t); b.type = 'button'; b.setAttribute('aria-pressed', k === st.finTab ? 'true' : 'false'); b.addEventListener('click', () => { st.finTab = k; paintFin(); }); seg.append(b); });
+    const basis = el('span', 'note fn-basis', `${f.basis === 'consolidated' ? 'Consolidated' : 'Standalone'} figures in ₹ crore`);
+    const bar = el('div', 'fn-bar'); bar.append(seg, basis); pane.append(bar);
+    const T = f.t[st.finTab];
+    if (st.finTab === 'quarters' || st.finTab === 'pl') finChart(pane, T);
+    // table
+    const wrap = el('div', 'fn-wrap'); const tb = el('table', 'fn-tbl');
+    const thead = el('thead'); const hr = el('tr'); hr.append(el('th', '', ''));
+    T.h.forEach((h, i) => hr.append(el('th', i === T.h.length - 1 ? 'last' : '', h))); thead.append(hr);
+    const tbody = el('tbody');
+    T.r.forEach(([name, vals, pct]) => {
+      const tr = el('tr'); if (/^(Net Profit|Operating Profit|Total (Assets|Liabilities)|Net Cash Flow|ROCE %|Sales)$/i.test(name)) tr.className = 'key';
+      tr.append(el('th', '', name));
+      T.h.forEach((h, i) => { const v = vals[i]; tr.append(el('td', (i === T.h.length - 1 ? 'last ' : '') + (v != null && v < 0 ? 'neg' : ''), fnum(v, pct))); });
+      tbody.append(tr);
+    });
+    tb.append(thead, tbody); wrap.append(tb); pane.append(wrap);
+    requestAnimationFrame(() => { wrap.scrollLeft = wrap.scrollWidth; });   // newest columns first in view
+    // growth
+    if ((f.growth || []).length) {
+      const g = el('div', 'fn-growth');
+      f.growth.forEach(([t, rows]) => {
+        const c = el('div', 'fn-g'); c.append(el('h4', '', t));
+        rows.forEach(([p, v]) => { const r = el('div', 'fn-gr'); const n = parseFloat(v); r.append(el('span', '', p), el('b', 'num ' + (n < 0 ? 'down' : ''), v)); c.append(r); });
+        g.append(c);
+      });
+      pane.append(g);
+    }
+    const foot = el('p', 'note');
+    const a = el('a', null, 'Screener.in ↗'); a.href = `https://www.screener.in/company/${encodeURIComponent(f.s)}/${f.basis === 'consolidated' ? 'consolidated/' : ''}`; a.target = '_blank'; a.rel = 'noopener';
+    foot.append(`From the company's filings as compiled by `, a, `, collected ${F.day ? F.day(f.u) : f.u}. TTM = trailing twelve months; (S) = standalone figures for that year. Not investment advice.`);
+    pane.append(foot);
+  }
+  function finChart(pane, T) {
+    const get = (re) => (T.r.find((r) => re.test(r[0])) || [null, []])[1];
+    const sales = get(/^(Sales|Revenue)$/i), np = get(/^Net Profit$/i);
+    if (!sales.some((v) => v != null)) return;
+    const box = el('div', 'fn-chart'); pane.append(box);
+    const w = Math.max(280, pane.clientWidth || 600), H = 170, m = { l: 56, r: 8, t: 10, b: 22 };
+    const n = T.h.length, vals = sales.concat(np).filter((v) => v != null);
+    const y = d3.scaleLinear().domain([Math.min(0, d3.min(vals)), d3.max(vals) || 1]).nice().range([H - m.b, m.t]);
+    const x = d3.scaleBand().domain(d3.range(n)).range([m.l, w - m.r]).padding(0.25);
+    const svg = d3.select(box).append('svg').attr('width', w).attr('height', H).attr('role', 'img').attr('aria-label', 'Sales and net profit');
+    y.ticks(4).forEach((t) => { svg.append('line').attr('x1', m.l).attr('x2', w - m.r).attr('y1', y(t)).attr('y2', y(t)).style('stroke', t === 0 ? 'var(--faint)' : 'var(--grid)');
+      svg.append('text').attr('x', m.l - 6).attr('y', y(t)).attr('dy', '0.32em').attr('text-anchor', 'end').attr('class', 'fn-ax').text(t.toLocaleString('en-IN')); });
+    const bw = x.bandwidth() / 2;
+    d3.range(n).forEach((i) => {
+      [[sales[i], 0, 'var(--s1)', 'Sales'], [np[i], 1, 'var(--s2)', 'Net profit']].forEach(([v, k, c, lbl]) => {
+        if (v == null) return;
+        svg.append('rect').attr('x', x(i) + k * bw).attr('width', Math.max(1, bw - 1)).attr('y', Math.min(y(v), y(0))).attr('height', Math.abs(y(v) - y(0))).style('fill', c)
+          .on('pointermove', (ev) => window.MP.tipShow(ev, T.h[i], [['Sales', '₹' + fnum(sales[i]) + ' cr'], ['Net profit', np[i] == null ? '—' : '₹' + fnum(np[i]) + ' cr']])).on('pointerleave', () => window.MP.tipHide());
+      });
+      if (n <= 14 || i % 2 === n % 2) svg.append('text').attr('x', x(i) + x.bandwidth() / 2).attr('y', H - 6).attr('text-anchor', 'middle').attr('class', 'fn-ax').text(T.h[i].replace(/^(\w{3}) 20(\d\d).*/, "$1 '$2").replace(/ \(S\)/, ''));
+    });
+    const lg = el('div', 'fn-lg'); [['var(--s1)', 'Sales'], ['var(--s2)', 'Net profit']].forEach(([c, t]) => { const s = el('span', 'note'); const i = el('i'); i.style.background = c; s.append(i, t); lg.append(s); });
+    box.prepend(lg);
+  }
 
   async function showHold() {
     const pane = dlg.querySelector('[data-pane="hold"]'); const sym = st.sym;

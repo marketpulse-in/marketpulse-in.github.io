@@ -12,6 +12,13 @@ Polite: one request at a time, HOLD_PAUSE seconds apart (default 2.5), stops for
 Stalest-first within BUDGET_MIN minutes; a stock is due again after HOLD_MAX_AGE days (default 14), and after
 3 days in the filing season (the 1st-25th of Jan/Apr/Jul/Oct) when its latest quarter is not the newest one.
 Order: Nifty 500 first (NSE list), then the rest of the main board, then SME.
+The same page also carries the company's financials, so each fetch also writes the "Financials" tab of the popup:
+key ratios, about, pros/cons, quarterly results, profit & loss, balance sheet, cash flow, ratios and compounded growth.
+The page is the /consolidated/ one: Screener shows consolidated figures where a company files them and falls back to
+standalone ("(S)" after the year) where it does not, so one request covers both.
+Writes OUT_DIR/f/<SYMBOL>.json  {s, u, basis, top:{name: value|[values]}, about, pros, cons,
+                                 t:{quarters|pl|bs|cf|ratios: {h:[column labels], r:[[name, [value|null], pct]]}},
+                                 growth:[[title, [[period, value]]]]}   (values in Rs crore unless pct)
 Writes OUT_DIR/h/<SYMBOL>.json  {s, u, q:[quarter labels], k:[yyyy-mm-dd], cat:{name:[pct|null]}, n:[holders],
                                  shares, holders:{promoters|fii|dii|public: [[name, [pct|null per quarter]]]}}
        OUT_DIR/index.json       {asof, n, rows:[[symbol, latest quarter key]]}
@@ -28,6 +35,7 @@ T0 = time.time()
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 NOW = dt.datetime.now(IST)
 os.makedirs(os.path.join(OUT, "h"), exist_ok=True)
+os.makedirs(os.path.join(OUT, "f"), exist_ok=True)
 CLASSES = (("promoters", "promoters"), ("fii", "foreign_institutions"), ("dii", "domestic_institutions"), ("public", "public"))
 CAT_NAMES = {"promoters": "Promoters", "fiis": "FIIs", "diis": "DIIs", "government": "Government", "public": "Public", "others": "Others"}
 
@@ -115,6 +123,64 @@ def parse_page(h):
     return {"id": cid.group(1) if cid else None, "k": keys, "q": labels, "cat": cat, "n": holders_n, "shares": shares}
 
 
+FIN_SECTIONS = (("quarters", "quarters"), ("profit-loss", "pl"), ("balance-sheet", "bs"), ("cash-flow", "cf"), ("ratios", "ratios"))
+
+
+def _txt(t):
+    return html.unescape(re.sub(r"<[^>]+>", " ", t)).replace("\xa0", " ").replace("+", " ").strip()
+
+
+def _num(t):
+    t = _txt(t).replace(",", "").replace("%", "").replace("₹", "").strip()
+    try: return float(t)
+    except ValueError: return None
+
+
+def parse_fin(h):
+    """Screener-style financials from a company page; None when the page has no profit & loss table."""
+    out = {"basis": "consolidated" if re.search(r"Consolidated\s+Figures", h) else "standalone", "t": {}}
+    i = h.find('id="top-ratios"')
+    if i >= 0:
+        top = {}
+        for li in re.findall(r"<li[^>]*>(.*?)</li>", h[i:h.find("</ul>", i)], re.S):
+            nm = re.search(r'<span class="name">(.*?)</span>', li, re.S)
+            vals = [_num(x) for x in re.findall(r'<span class="number">(.*?)</span>', li, re.S)]
+            if nm and any(v is not None for v in vals):
+                top[_txt(nm.group(1))] = vals[0] if len(vals) == 1 else vals
+        out["top"] = top
+    m = re.search(r'show-more-box about"[^>]*>(.*?)</div>', h, re.S)
+    if m: out["about"] = re.sub(r"\s+", " ", re.sub(r"\[\d+\]", "", _txt(m.group(1)))).strip()[:700]
+    for k in ("pros", "cons"):
+        m = re.search(r'<div class="%s[^"]*"[^>]*>(.*?)</div>' % k, h, re.S)
+        if m: out[k] = [re.sub(r"\s+", " ", _txt(x)) for x in re.findall(r"<li[^>]*>(.*?)</li>", m.group(1), re.S)][:6]
+    for sec, key in FIN_SECTIONS:
+        i = h.find(f'<section id="{sec}"')
+        if i < 0: continue
+        j = h.find("</section>", i)
+        seg = h[i:j]
+        tb = re.search(r'<table class="data-table[^"]*">(.*?)</table>', seg, re.S)
+        if not tb: continue
+        heads = [re.sub(r"\s+", " ", _txt(x)) for x in re.findall(r"<th[^>]*>(.*?)</th>", tb.group(1), re.S)][1:]
+        rows = []
+        for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", tb.group(1), re.S):
+            tds = re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)
+            if len(tds) < 2: continue
+            name = re.sub(r"\s+", " ", _txt(re.sub(r'<span class="tooltip[^"]*"[^>]*>.*?</span>', "", tds[0], flags=re.S)))
+            if not name or name.lower().startswith("raw pdf"): continue
+            pct = any("%" in x for x in tds[1:])
+            rows.append([name, [_num(x) for x in tds[1:len(heads) + 1]], 1 if pct else 0])
+        if rows:
+            out["t"][key] = {"h": heads, "r": rows}
+        if sec == "profit-loss":
+            g = []
+            for tb2 in re.findall(r'<table class="ranges-table">(.*?)</table>', seg, re.S):
+                th = re.search(r"<th[^>]*>(.*?)</th>", tb2, re.S)
+                prs = [[_txt(a).rstrip(":"), _txt(b)] for a, b in re.findall(r"<td[^>]*>(.*?)</td>\s*<td[^>]*>(.*?)</td>", tb2, re.S) if _num(b) is not None]
+                if th and prs: g.append([_txt(th.group(1)), prs])
+            if g: out["growth"] = g
+    return out if "pl" in out["t"] else None
+
+
 def holder_lists(cid, labels):
     out = {}
     for short, cls in CLASSES:
@@ -158,18 +224,19 @@ def main():
         st = state.get(s) or {}
         age = (time.time() - st.get("t", 0)) / 86400
         if s not in latest: return age > (1 if st.get("miss", 0) < 3 else 30)
+        if not st.get("nofin") and not os.path.exists(os.path.join(OUT, "f", s + ".json")): return True   # fetched before financials existed
         return age > MAX_AGE or (age > 3 and season_due(latest.get(s)))
     todo = [s for s in order if due(s)]
     todo.sort(key=lambda s: (s in latest, s not in n500, (state.get(s) or {}).get("t", 0), rank[s]))
     print(f"universe {len(order)}, have {len(latest)}, due {len(todo)}")
-    done = miss = 0
+    done = miss = fins = 0
     try:
         for s in todo:
             if time.time() - T0 > BUDGET: break
             st = state.setdefault(s, {})
             st["t"] = int(time.time())
             try:
-                h = get(f"https://www.screener.in/company/{urllib.parse.quote(s)}/")
+                h = get(f"https://www.screener.in/company/{urllib.parse.quote(s)}/consolidated/")
                 p = parse_page(h) if h else None
                 if not p or not p["k"]:
                     st["miss"] = st.get("miss", 0) + 1; miss += 1; continue
@@ -177,6 +244,14 @@ def main():
                 rec = {"s": s, "u": NOW.strftime("%Y-%m-%d"), "q": p["q"], "k": p["k"], "cat": p["cat"], "n": p["n"],
                        "shares": p["shares"], "holders": hl}
                 json.dump(rec, open(os.path.join(OUT, "h", s + ".json"), "w"), separators=(",", ":"), ensure_ascii=False)
+                try:
+                    fin = parse_fin(h)
+                    st["nofin"] = 0 if fin else 1   # no profit & loss table on the page: don't refetch just for it
+                    if fin:
+                        json.dump({"s": s, "u": rec["u"], **fin}, open(os.path.join(OUT, "f", s + ".json"), "w"), separators=(",", ":"), ensure_ascii=False)
+                        fins += 1
+                except Exception as e:
+                    print("WARN fin", s, e)
                 st["miss"] = 0; st["id"] = p["id"]; latest[s] = p["k"][-1]; done += 1
             except RateLimited:
                 print("rate limited by Screener; stopping this run"); break
@@ -187,7 +262,7 @@ def main():
         rows = sorted([[s, k] for s, k in latest.items() if k], key=lambda r: rank.get(r[0], 1e9))
         json.dump({"asof": NOW.strftime("%Y-%m-%d %H:%M IST"), "n": len(rows), "rows": rows},
                   open(os.path.join(OUT, "index.json"), "w"), separators=(",", ":"))
-        print(f"updated {done}, misses {miss}, total with data {len(rows)}, {int(time.time() - T0)} s")
+        print(f"updated {done} (financials {fins}), misses {miss}, total with data {len(rows)}, {int(time.time() - T0)} s")
 
 
 if __name__ == "__main__":
