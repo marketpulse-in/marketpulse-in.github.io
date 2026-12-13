@@ -419,3 +419,33 @@ li.sym-link:hover .nm small, #lv-heat > .sym-link:hover .hn { color: var(--accen
 .mf-tbl thead th { position: sticky; top: 0; background: var(--surface); }
 .mf-amcn { color: var(--muted); }
 .mf-exit td { color: var(--faint); }
+
+/* floating market ticker (assets/ticker.js) */
+.mt-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 35; display: flex; align-items: stretch; height: 34px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  border-top: 1px solid var(--line); box-shadow: 0 -4px 16px rgba(0, 0, 0, .06); font: 12.5px/1 var(--f-mono); padding-bottom: env(safe-area-inset-bottom); }
+.mt-bar[hidden], .mt-pill[hidden] { display: none; }
+body.mt-on { padding-bottom: 34px; }
+.mt-view { flex: 1; overflow: hidden; display: flex; align-items: center; mask-image: linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 24px), transparent); }
+.mt-track { display: flex; flex: none; white-space: nowrap; }
+.mt-set { display: flex; align-items: center; flex: none; }
+.mt-group { margin: 0 6px 0 22px; padding: 3px 7px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); font: 600 10.5px/1 var(--f-body); text-transform: uppercase; letter-spacing: .06em; }
+.mt-item { display: inline-flex; align-items: baseline; gap: 6px; padding: 4px 10px; border-radius: 4px; color: var(--ink); text-decoration: none; }
+a.mt-item:hover { background: var(--line); }
+.mt-item b { font: 500 12px/1 var(--f-body); color: var(--muted); }
+.mt-px { font-variant-numeric: tabular-nums; }
+.mt-ch { font-variant-numeric: tabular-nums; font-size: 11.5px; }
+.mt-ch.up { color: var(--up); } .mt-ch.down { color: var(--down); }
+.mt-item.mt-up .mt-px { animation: mt-flash-up 1s ease-out; } .mt-item.mt-down .mt-px { animation: mt-flash-down 1s ease-out; }
+@keyframes mt-flash-up { from { color: var(--up); } } @keyframes mt-flash-down { from { color: var(--down); } }
+.mt-toggle { flex: none; width: 34px; border: 0; border-left: 1px solid var(--line); background: transparent; color: var(--muted); font: 18px/1 var(--f-body); cursor: pointer; }
+.mt-toggle:hover { color: var(--ink); }
+.mt-pill { position: fixed; right: 12px; bottom: 12px; z-index: 35; border: 1px solid var(--line); background: var(--surface); color: var(--muted); box-shadow: var(--shadow);
+  border-radius: 999px; padding: 6px 12px; font: 500 12px/1 var(--f-body); cursor: pointer; }
+.mt-pill:hover { color: var(--ink); }
+@media (prefers-reduced-motion: no-preference) {
+  .mt-track { animation: mt-loop var(--mt-s, 90s) linear infinite; }
+  .mt-bar:hover .mt-track, .mt-bar:focus-within .mt-track { animation-play-state: paused; }
+}
+@keyframes mt-loop { to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) { .mt-view { overflow-x: auto; mask-image: none; } .mt-set[aria-hidden] { display: none; } }

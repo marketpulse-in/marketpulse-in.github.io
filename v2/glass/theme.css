@@ -86,3 +86,8 @@
   .v-glass footer { padding-bottom: 90px; }
   .v-glass .card { padding: 16px; border-radius: 18px; }
 }
+/* floating ticker sits above the phone tab bar */
+@media (max-width: 720px) {
+  .v-glass .mt-bar { left: 8px; right: 8px; bottom: calc(max(8px, env(safe-area-inset-bottom)) + 70px); border: 1px solid var(--line); border-radius: 12px; padding-bottom: 0; overflow: hidden; }
+  .v-glass .mt-pill { bottom: calc(max(8px, env(safe-area-inset-bottom)) + 74px); }
+}

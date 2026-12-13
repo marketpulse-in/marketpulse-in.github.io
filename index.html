@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="assets/fonts.css?v=202612072000">
-<link rel="stylesheet" href="assets/style.css?v=202612131400">
+<link rel="stylesheet" href="assets/style.css?v=202612140100">
 <link rel="stylesheet" href="v2/editorial/theme.css?v=1797148218">
 <script>
   try { const t = localStorage.getItem('mp-theme'); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch (e) {}
@@ -108,7 +108,7 @@
     <div class="page-head">
       <span class="eyebrow">Live today</span>
       <h1>Today's market, as it happens</h1>
-      <p class="lede">Index and straddle prices refresh every 30 seconds while markets are open (NSE 9:15 am to 3:30 pm IST, MCX straddles until 11:55 pm); everything else every 15 minutes. The 30-second prices come from Angel One; the 15-minute snapshot (all indices, stocks, breadth) from Yahoo Finance and NSE.</p>
+      <p class="lede">Index levels, straddle prices and paper-trading P&amp;L stream live, every 2 seconds or so, while markets are open (NSE 9:15 am to 3:30 pm IST, MCX straddles until 11:55 pm), with a 30-second refresh as the fallback; everything else every 15 minutes. Live prices come from Angel One; the 15-minute snapshot (all indices, stocks, breadth) from Yahoo Finance and NSE.</p>
       <div class="live-status" id="lv-status"></div>
     </div>
 
@@ -942,6 +942,7 @@
 <script src="assets/orderflow.js?v=202612122100"></script>
 <script src="assets/chart.js?v=202612131400"></script>
 <script src="assets/paper.js?v=202612131930"></script>
+<script src="assets/ticker.js?v=202612140100"></script>
 <script src="v2/editorial/extra.js?v=1797148218"></script>
 </body>
 </html>
