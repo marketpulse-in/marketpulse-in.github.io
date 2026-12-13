@@ -2,7 +2,7 @@
 """Build the site's pages from ONE template, v2/base.html (edit page content there, never in index.html).
 
   python3 v2/build.py              # rebuild everything with the current live design (from v2/LIVE_DESIGN)
-  python3 v2/build.py glass        # switch the live site to another design: classic | terminal | glass | editorial
+  python3 v2/build.py glass        # switch the live site to another design: classic | terminal | glass | editorial | workspace
 
 Outputs:
   index.html             the public site, in the chosen design
@@ -12,7 +12,7 @@ Each design = assets/style.css (shared base) + v2/<name>/theme.css + v2/<name>/e
 import os, re, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 V2 = os.path.join(ROOT, "v2")
-NAMES = {"classic": "Classic", "terminal": "Trading terminal", "glass": "Modern glass", "editorial": "Editorial"}
+NAMES = {"classic": "Classic", "terminal": "Trading terminal", "glass": "Modern glass", "editorial": "Editorial", "workspace": "Workspace"}
 cfg = os.path.join(V2, "LIVE_DESIGN")
 live = sys.argv[1] if len(sys.argv) > 1 else open(cfg).read().strip()
 if live not in NAMES:
