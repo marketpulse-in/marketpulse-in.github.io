@@ -129,7 +129,8 @@ class Feed(threading.Thread):
     def publish(self, msg):
         body = json.dumps(msg, separators=(",", ":")).encode()
         req = urllib.request.Request(self.url + "/pub", data=body, method="POST",
-                                     headers={"Authorization": "Bearer " + self.key, "Content-Type": "application/json"})
+                                     headers={"Authorization": "Bearer " + self.key, "Content-Type": "application/json",
+                                              "User-Agent": "marketpulse-feed/1"})   # Cloudflare refuses Python's default agent (error 1010)
         try:
             urllib.request.urlopen(req, timeout=5).read()
             self.sent += 1; self.fails = 0

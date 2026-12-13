@@ -1651,7 +1651,7 @@
     ws.onmessage = (ev) => {
       if (ev.data === 'pong') return;
       let F; try { F = JSON.parse(ev.data); } catch (e) { return; }
-      if (F && F.t && F.updated) applyFast(F);
+      if (F && F.t && /^\d{4}-\d\d-\d\dT/.test(F.updated || '')) applyFast(F);
     };
     ws.onclose = () => {
       clearInterval(ping);
