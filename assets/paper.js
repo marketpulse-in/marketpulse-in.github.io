@@ -22,6 +22,10 @@
   const net = (p, k) => p.legs.reduce((s, l) => s - l.side * l[k], 0);   // per unit: + credit received / − debit paid
   const legsTxt = (p) => p.legs.map((l) => `${l.side < 0 ? 'Sell' : 'Buy'} ${Number(l.strike).toLocaleString('en-IN')} ${l.type === 'CE' ? 'call' : 'put'} ${F.dayShort(l.expiry)}`).join(' · ');
   const inPick = (r) => !pick || r.u === pick;
+  // strategy name + a link to its explanation and payoff chart (assets/strategy.js)
+  const stLink = (s, u) => { const b = el('button', 'st-link'); b.type = 'button'; b.dataset.st = s; if (u) b.dataset.u = u; b.title = `How the ${ST[s].toLowerCase()} works, with its payoff chart`;
+    b.append(ST[s] || s, el('span', 'st-i', 'ⓘ')); return b; };
+  window.MP.paperBook = () => P;
   const nAdj = (p) => (p.adjust || []).length;
   const adjEl = (v, p) => {   // count, with every roll listed on hover
     if (!v) return '—';
@@ -117,7 +121,7 @@
     let changed = merge('py', d.pt);
     changed = merge('rs', d.pt_rs) || changed;
     if (d.pt_cmp) { CMP = d.pt_cmp; changed = true; }
-    if (changed && started && location.hash.split('/')[0] === '#live') show();
+    if (changed && started && location.hash.split(/[/?]/)[0] === '#live') show();
   });
   // every ~2 s from the real-time feed (app.js applyFast): marks of the open positions only; trades still come with the ticks
   let fastAt = 0, fastPaint = 0;
@@ -134,7 +138,7 @@
       });
     });
     if (Object.keys(pt).length) fastAt = Date.now();
-    if (changed && started && location.hash.split('/')[0] === '#live' && !document.hidden && Date.now() - fastPaint > 1500) { fastPaint = Date.now(); show(); }
+    if (changed && started && location.hash.split(/[/?]/)[0] === '#live' && !document.hidden && Date.now() - fastPaint > 1500) { fastPaint = Date.now(); show(); }
   });
   function showUpdated() {
     const L = (P.rules && Object.keys(P.rules).length ? P.rules : (B.py || {}).rules) || {};
@@ -172,7 +176,7 @@
     if (started) return; started = true;
     T.score = makeTable($('#pt-score'), [
       { key: 'u', label: 'Underlying', fmt: (v) => U[v] || v },
-      { key: 's', label: 'Strategy', fmt: (v) => ST[v] },
+      { key: 's', label: 'Strategy', fmt: (v, r) => stLink(v, r.u) },
       { key: 'status', label: 'Today', wrap: true },
       { key: 'adj', label: 'Adj. today', num: true, fmt: (v) => (ok(v) ? F.int(v) : '—') },
       { key: 'today', label: 'Today ₹', num: true, fmt: pnlEl },
@@ -184,7 +188,7 @@
     ], { empty: 'No data yet.' });
     T.open = makeTable($('#pt-open'), [
       { key: 'u', label: 'Underlying', fmt: (v) => U[v] || v },
-      { key: 'strategy', label: 'Strategy', fmt: (v) => ST[v] },
+      { key: 'strategy', label: 'Strategy', fmt: (v, p) => stLink(v, p.u) },
       { key: 'opened', label: 'Opened', fmt: when },
       { key: 'legs', label: 'Legs', sort: false, wrap: true, fmt: (v, p) => legsTxt(p) },
       { key: 'in', label: 'Entry (current legs)', num: true, get: (p) => net(p, 'entry'), fmt: (v) => (v < 0 ? 'Paid ' : 'Got ') + F.inr(Math.abs(v)) },
@@ -219,9 +223,9 @@
     seg('pt-u', (v) => { pick = v; if (P) paint(); paintCmp(); });
     seg('pt-eng', (v) => { eng = v === 'rs' ? 'rs' : 'py'; show(); });
     load();
-    setInterval(() => { if (!document.hidden && location.hash.split('/')[0] === '#live') load(); }, 60 * 1000);
+    setInterval(() => { if (!document.hidden && location.hash.split(/[/?]/)[0] === '#live') load(); }, 60 * 1000);
   }
-  const check = () => { if (location.hash.split('/')[0] === '#live') start(); };
+  const check = () => { if (location.hash.split(/[/?]/)[0] === '#live') start(); };
   addEventListener('hashchange', check);
   document.addEventListener('mp:ready', check);
   check();

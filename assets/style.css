@@ -482,3 +482,23 @@ a.mt-item:hover { background: var(--line); }
 }
 @keyframes mt-loop { to { transform: translateX(-50%); } }
 @media (prefers-reduced-motion: reduce) { .mt-view { overflow-x: auto; mask-image: none; } .mt-set[aria-hidden] { display: none; } }
+
+/* strategy guide + payoff (assets/strategy.js) */
+.st-link { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+.st-link .st-i { margin-left: 5px; color: var(--accent); font-size: .9em; }
+.st-link:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.st-guide { margin-left: auto; color: var(--accent); text-decoration: none; white-space: nowrap; }
+.st-guide:hover { text-decoration: underline; }
+.st-dlg h3 { margin: 18px 0 6px; font-size: 15px; }
+.st-dlg ul { margin: 0; padding-left: 20px; } .st-dlg li { margin: 3px 0; }
+.st-pick { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 10px 0 4px; }
+.st-pick .seg { flex-wrap: wrap; }
+.st-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; }
+.st-grid p { margin: 0; }
+@media (max-width: 640px) { .st-grid { grid-template-columns: 1fr; } }
+.st-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 10px 0 2px; }
+.st-sw { display: inline-block; width: 18px; border-top: 2.5px solid; vertical-align: middle; margin-right: 6px; }
+.st-sw.st-now { border-top-color: var(--accent); width: 2px; height: 12px; border-top: 0; background: var(--accent); }
+.st-dlg .ax { font: 11px var(--f-mono); fill: var(--muted); }
+.card-head .st-guide { flex: none; }
+html body .st-dlg .kpis .kpi .v { font-size: 21px; line-height: 1.25; overflow-wrap: anywhere; }
