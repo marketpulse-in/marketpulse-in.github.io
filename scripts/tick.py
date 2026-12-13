@@ -18,12 +18,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import straddle as S  # noqa: E402  (login, quotes, contracts, UNDERLYINGS, SCRIP)
 import paper as PT  # noqa: E402  (paper trading, `paper` branch)
 import paper_rs as RS  # noqa: E402  (the same rules in Rust, side by side, `paper-rs` branch)
+import feed as FD  # noqa: E402  (real-time relay: the same prices every ~2 s over a WebSocket, scripts/feed.py)
 
 BASE, END = sys.argv[1], float(sys.argv[2])
 IST = S.IST
 INDICES = [("Nifty 50", "NSE", "99926000"), ("Nifty Bank", "NSE", "99926009"), ("Sensex", "BSE", "99919000")]
 TAIL = 30 * 60      # seconds of ticks carried in each file
 KEEP = 12           # tick files kept on the branch
+PICKS = {}          # (underlying, expiry) -> the ATM pair quoted on the last tick, for the real-time feed
 
 
 def git(*a, inp=None):
@@ -81,6 +83,8 @@ def main():
     paper_push = rs_push = 0.0
     rs_book = load_rs(paper)
     rust = RS.Rust(rs_book, binpath=RS.BIN if rs_book is not None else "")
+    feed = FD.Feed(END)
+    feed.start()
     while time.time() < END:
         now = dt.datetime.now(IST)
         nse, mcx = open_now(("09:15", "15:30"), now), open_now(("09:00", "23:55"), now)
@@ -117,6 +121,10 @@ def main():
                     if v is not None:
                         tick["pt_rs"] = v
                         tick["pt_cmp"] = rust.compare(tick.get("pt"), v)
+                if tick and feed.on:   # hand the real-time feed what to watch until the next tick
+                    tick["feed"] = feed.ws_url()
+                    feed.watch({"idx": INDICES if nse else [], "st": dict(PICKS),
+                                "open": {"py": (tick.get("pt") or {}).get("open") or [], "rs": (tick.get("pt_rs") or {}).get("open") or []}})
             except Exception as e:
                 fails += 1
                 print(f"WARN tick: {type(e).__name__}: {str(e)[:160]}", flush=True)
@@ -195,6 +203,7 @@ def one_tick(key, jwt, plans, now, nse, mcx):
                 out["idx"][name] = {"last": float(q["ltp"]), "prev": float(q.get("close") or 0) or None, "high": float(q.get("high") or 0) or None,
                                     "low": float(q.get("low") or 0) or None, "chg_pct": float(q.get("percentChange") or 0)}
     pick, legs_q = {}, {}
+    PICKS.clear()
     for U in S.UNDERLYINGS:
         if not ((U["exch"] == "MCX" and mcx) or (U["exch"] != "MCX" and nse)):
             continue
@@ -213,6 +222,8 @@ def one_tick(key, jwt, plans, now, nse, mcx):
             if not ce or not pe:
                 continue
             v = round(float(ce["ltp"]) + float(pe["ltp"]), 2)
+            PICKS[(n, e.isoformat())] = {"strike": k, "exch": next(U["exch"] for U in S.UNDERLYINGS if U["name"] == n),
+                                         "ce": lg["CE"], "pe": lg["PE"], "src": plans[n][3][e][:2]}
             out["st"].setdefault(n, {})[e.isoformat()] = {"strike": k, "ce": float(ce["ltp"]), "pe": float(pe["ltp"]), "value": v,
                                                          "spot": round(spot, 2), "pct_spot": round(v / spot * 100, 3)}
     if not out["idx"] and not out["st"]:

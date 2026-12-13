@@ -1403,7 +1403,7 @@
     const sess = L.session ? F.day(L.session) : '';
     const pill = (open) => { const p = el('span', 'live-pill' + (open ? '' : ' closed')); p.append(el('span', 'dot'), open ? 'Market open' : 'Market closed'); return p; };
     $('#lv-status').replaceChildren(pill(L.market_open),
-      el('span', '', L.market_open ? (L.tick ? `Prices as of ${istFmt(L.tick, { hour: 'numeric', minute: '2-digit', second: '2-digit' })} IST · refreshing every 30 seconds` : `Updated ${upd} IST · prices refresh every 30 seconds`) : `Last session ${sess}${L.last_trade ? ', last trade ' + istFmt(L.last_trade, { hour: 'numeric', minute: '2-digit' }) + ' IST' : ''} · checked ${istFmt(L.updated, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} IST`));
+      el('span', '', L.market_open ? (L.tick ? `Prices as of ${istFmt(L.tick, { hour: 'numeric', minute: '2-digit', second: '2-digit' })} IST · ${feedLive() ? 'streaming live, updates every 2 seconds' : 'refreshing every 30 seconds'}` : `Updated ${upd} IST · prices refresh every 30 seconds`) : `Last session ${sess}${L.last_trade ? ', last trade ' + istFmt(L.last_trade, { hour: 'numeric', minute: '2-digit' }) + ' IST' : ''} · checked ${istFmt(L.updated, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} IST`));
 
     // overview strip
     const bar = $('#ov-live'); bar.hidden = false; bar.replaceChildren(pill(L.market_open));
@@ -1596,9 +1596,10 @@
   function applyTick(T) {
     const L = D.live; if (!L || !T) return false;
     const tail = T.tail || {};
+    const fresh = feedLive();   // the real-time feed already has newer prices: only merge the 30-minute tails
     Object.entries(T.idx || {}).forEach(([n, v]) => {
       const q = (L.indices || []).find((i) => i.name === n); if (!q) return;
-      Object.assign(q, Object.fromEntries(Object.entries(v).filter(([, x]) => ok(x))));
+      if (!fresh) Object.assign(q, Object.fromEntries(Object.entries(v).filter(([, x]) => ok(x))));
       const S = q.series || (q.series = []); const last = S.length ? S[S.length - 1][0] : 0;
       (tail.idx && tail.idx[n] || []).forEach((p) => { if (p[0] > last) S.push(p); });
     });
@@ -1606,14 +1607,14 @@
       const I = (L.straddles || {})[n]; if (!I) return;
       Object.entries(ex).forEach(([e, v]) => {
         const X = (I.expiries || []).find((x) => x.expiry === e); if (!X) return;
-        Object.assign(X, v);
+        if (!fresh) Object.assign(X, v);
         const ser = X.series || (((D.liveSeries || (D.liveSeries = {}))[n] || (D.liveSeries[n] = {}))[e] || (D.liveSeries[n][e] = []));
         const last = ser.length ? ser[ser.length - 1][0] : 0;
         (tail.st && tail.st[n] && tail.st[n][e] || []).forEach((p) => { if (p[0] > last) ser.push(p); });
       });
-      I.updated = T.updated;
+      if (!fresh) I.updated = T.updated;
     });
-    if (Object.keys(T.idx || {}).length) { L.market_open = true; L.tick = T.updated; }
+    if (Object.keys(T.idx || {}).length) { L.market_open = true; if (!L.tick || T.updated > L.tick) L.tick = T.updated; }
     return true;
   }
   const marketHours = () => {   // NSE 09:15-15:30 or MCX 09:00-23:55, Monday to Friday (IST)
@@ -1622,15 +1623,78 @@
   };
   let tickMiss = 0;
   async function refreshTick() {
+    if (!marketHours() && feedWs) feedClose();
     if (document.hidden || !D.live || !marketHours()) return;
     if (tickMiss >= 4 && tickMiss++ % 5) return;   // no ticks lately (holiday, ticker down): check every 2.5 minutes instead
     const T0 = await fetchTick(); if (!T0) { tickMiss++; return; } tickMiss = 0;
     const T = T0;
     lastTick = T;
+    if (T.feed) feedOpen(T.feed);
     document.dispatchEvent(new CustomEvent('mp:tick', { detail: T }));   // paper trading (assets/paper.js) reads T.pt
     if (applyTick(T)) { try { renderLive(); } catch (e) { console.error('renderLive', e); } document.dispatchEvent(new CustomEvent('mp:live', { detail: D.live })); }
   }
   setInterval(refreshTick, 30 * 1000);
+
+  // ---- real-time feed (scripts/feed.py -> Cloudflare relay cloud/live-feed): indices, straddles and paper P&L every ~2 s
+  // over a WebSocket. Its address arrives in the tick files; if it drops, the 30-second ticks above carry on alone.
+  let feedWs = null, feedUrl = null, feedAt = 0, feedRetry = 0, feedPaint = 0;
+  function feedLive() { return Date.now() - feedAt < 15000; }
+  function feedClose() { const w = feedWs; feedWs = null; try { w && w.close(); } catch (e) { /* closed */ } }
+  function feedOpen(url) {
+    if (!url || !('WebSocket' in window)) return;
+    if (feedWs && feedUrl === url) return;
+    feedClose(); feedUrl = url;
+    let ws, ping;
+    try { ws = new WebSocket(url); } catch (e) { return; }
+    feedWs = ws;
+    ws.onopen = () => { feedRetry = 0; ping = setInterval(() => { try { ws.send('ping'); } catch (e) { /* closed */ } }, 30000); };
+    ws.onmessage = (ev) => {
+      if (ev.data === 'pong') return;
+      let F; try { F = JSON.parse(ev.data); } catch (e) { return; }
+      if (F && F.t && F.updated) applyFast(F);
+    };
+    ws.onclose = () => {
+      clearInterval(ping);
+      if (feedWs !== ws) return;   // closed on purpose
+      feedWs = null;
+      if (marketHours()) setTimeout(() => { if (!feedWs) feedOpen(feedUrl); }, Math.min(60000, 3000 * 2 ** feedRetry++));
+    };
+    ws.onerror = () => { try { ws.close(); } catch (e) { /* closed */ } };
+  }
+  // one point per ~10 s on the intraday lines; the newest point moves with every update in between
+  const addPt = (S, p) => {
+    const n = S.length; if (n && p[0] <= S[n - 1][0]) return;
+    if (n >= 2 && p[0] - S[n - 2][0] < 10) S[n - 1] = p; else S.push(p);
+  };
+  function applyFast(F) {
+    const L = D.live; if (!L || (L.tick && F.updated < L.tick)) return;
+    feedAt = Date.now();
+    Object.entries(F.idx || {}).forEach(([n, v]) => {
+      const q = (L.indices || []).find((i) => i.name === n); if (!q) return;
+      Object.assign(q, Object.fromEntries(Object.entries(v).filter(([, x]) => ok(x))));
+      if (ok(v.high) && ok(q.high)) q.high = Math.max(q.high, v.last); if (ok(v.low) && ok(q.low)) q.low = Math.min(q.low, v.last);
+      addPt(q.series || (q.series = []), [F.t, v.last]);
+    });
+    Object.entries(F.st || {}).forEach(([n, ex]) => {
+      const I = (L.straddles || {})[n]; if (!I) return;
+      Object.entries(ex).forEach(([e, v]) => {
+        const X = (I.expiries || []).find((x) => x.expiry === e); if (!X) return;
+        Object.assign(X, v); X.stale = false;
+        const ser = X.series || (((D.liveSeries || (D.liveSeries = {}))[n] || (D.liveSeries[n] = {}))[e] || (D.liveSeries[n][e] = []));
+        addPt(ser, [F.t, v.value, v.strike, v.spot]);
+      });
+      I.updated = F.updated; I.stale = false;
+    });
+    if (Object.keys(F.idx || {}).length) L.market_open = true;
+    L.tick = F.updated;
+    document.dispatchEvent(new CustomEvent('mp:fast', { detail: F }));   // paper trading (assets/paper.js) reads F.pt
+    const now = Date.now();
+    if (!document.hidden && now - feedPaint > 1500) {
+      feedPaint = now;
+      try { renderLive(); } catch (e) { console.error('renderLive', e); }
+      document.dispatchEvent(new CustomEvent('mp:live', { detail: L }));
+    }
+  }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshLive(); });
 
   // ---------------------------------------------------------------- About / status
@@ -1670,6 +1734,6 @@
     refreshLive().then(refreshTick);
   }
   // shared with assets/backtest.js
-  window.MP = { $, $$, el, ok, F, signCls, chart, redraw, svgFor, measure, yAxisLeft, lineChart, makeTable, seg, kpis, tipShow, tipHide, BASE, parseDay };
+  window.MP = { $, $$, el, ok, F, signCls, chart, redraw, svgFor, measure, yAxisLeft, lineChart, makeTable, seg, kpis, tipShow, tipHide, BASE, parseDay, feedOpen };
   boot();
 })();

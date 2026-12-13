@@ -52,4 +52,7 @@ jobs:
           ANGEL_TOTP_SECRET: ${{ secrets.ANGEL_TOTP_SECRET }}
           ANGEL_HIST_API_KEY: ${{ secrets.ANGEL_HIST_API_KEY }}
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          # real-time relay for the Live page (scripts/feed.py -> cloud/live-feed); both empty = 30-second updates only
+          FEED_URL: ${{ vars.FEED_URL }}
+          FEED_KEY: ${{ secrets.FEED_KEY }}
         run: bash scripts/live.sh

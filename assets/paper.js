@@ -119,9 +119,26 @@
     if (d.pt_cmp) { CMP = d.pt_cmp; changed = true; }
     if (changed && started && location.hash.split('/')[0] === '#live') show();
   });
+  // every ~2 s from the real-time feed (app.js applyFast): marks of the open positions only; trades still come with the ticks
+  let fastAt = 0, fastPaint = 0;
+  document.addEventListener('mp:fast', (ev) => {
+    const pt = (ev.detail || {}).pt || {}, pm = (ev.detail || {}).pm || {};
+    let changed = false;
+    ['py', 'rs'].forEach((k) => {
+      const m = pt[k], O = B[k]; if (!m || !O) return;
+      (O.open || []).forEach((p) => {
+        if (!(p.id in m)) return;
+        if (m[p.id] !== p.mark_pnl) { p.mark_pnl = m[p.id]; changed = true; }
+        const ms = (pm[k] || {})[p.id];
+        if (ms && ms.length === (p.legs || []).length) p.legs.forEach((l, i) => { if (l.mark !== ms[i]) { l.mark = ms[i]; changed = true; } });
+      });
+    });
+    if (Object.keys(pt).length) fastAt = Date.now();
+    if (changed && started && location.hash.split('/')[0] === '#live' && !document.hidden && Date.now() - fastPaint > 1500) { fastPaint = Date.now(); show(); }
+  });
   function showUpdated() {
     const L = (P.rules && Object.keys(P.rules).length ? P.rules : (B.py || {}).rules) || {};
-    $('#pt-updated').textContent = `${ENG[eng]} engine · updated ${when(P.updated)} IST · P&L refreshes every 30 seconds in market hours · lots: ` + Object.entries(L.lots || {}).map(([u, q]) => `${U[u] || u} ${F.int(q)}`).join(', ');
+    $('#pt-updated').textContent = `${ENG[eng]} engine · updated ${when(P.updated)} IST · ${Date.now() - fastAt < 15000 ? 'P&L streaming live (every ~2 seconds)' : 'P&L refreshes every 30 seconds in market hours'} · lots: ` + Object.entries(L.lots || {}).map(([u, q]) => `${U[u] || u} ${F.int(q)}`).join(', ');
   }
 
   // Python vs Rust: decision time per update and whether the two books agree
