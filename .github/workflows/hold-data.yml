@@ -1,0 +1,37 @@
+# Shareholding pattern for every NSE stock (scripts/hold_data.py), for the "Holding pattern" tab of the stock popup.
+# Source Screener.in, one request at a time; stalest-first, so the first pass over ~2,800 stocks spans several runs.
+# Kept on the `hold` branch as ONE force-pushed commit.
+name: Shareholding data
+on:
+  schedule:
+    - cron: '30 6 * * *'     # 12:00 IST
+    - cron: '30 19 * * *'    # 01:00 IST
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: hold-data
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 58
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Fetch shareholding
+        env:
+          BUDGET_MIN: '45'
+        run: |
+          git clone -q --depth 1 -b hold "https://github.com/${GITHUB_REPOSITORY}.git" hold 2>/dev/null || mkdir -p hold
+          rm -rf hold/.git
+          python3 -I scripts/hold_data.py hold
+      - name: Publish hold branch
+        run: |
+          cd hold
+          git init -q -b hold
+          git config user.name "marketpulse holding data"; git config user.email "routine@users.noreply.github.com"
+          git add -A
+          git commit -qm "shareholding: $(TZ=Asia/Kolkata date '+%Y-%m-%d %H:%M') IST"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" hold:hold

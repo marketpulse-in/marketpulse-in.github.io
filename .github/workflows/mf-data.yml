@@ -1,0 +1,90 @@
+# Every mutual fund scheme's holding in every NSE stock (scripts/mf_holdings.py), for the "Mutual funds" tab of
+# the stock popup. Source: each AMC's SEBI-mandated monthly portfolio disclosure, downloaded from the AMC's own
+# website and parsed by the open-source fund-disclosures toolkit (MIT, pinned commit below).
+# AMCs publish within ~10 days of month end, so this runs daily from the 8th to the 22nd and stops early
+# once the month is in with enough AMCs. Kept on the `mf` branch as ONE force-pushed commit.
+name: Mutual fund holdings
+on:
+  schedule:
+    - cron: '0 2 8-22 * *'   # 07:30 IST
+  workflow_dispatch:
+    inputs:
+      period:
+        description: 'Month-end to load, YYYY-MM (blank = last month)'
+        required: false
+        default: ''
+      force:
+        description: 'Run even if this month is already complete'
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: mf-data
+  cancel-in-progress: false
+env:
+  FD_REPO: https://github.com/subscriptionmanager26-png/fund-disclosures.git
+  FD_SHA: ad24f332adbb7818e06677fb61866b62763e68d7
+  DONE_AMCS: '40'
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Pick month
+        id: p
+        run: |
+          P="${{ inputs.period }}"; [ -n "$P" ] || P=$(date -u -d "$(date -u +%Y-%m-01) -1 day" +%Y-%m)
+          echo "period=$P" >> "$GITHUB_OUTPUT"
+          git clone -q --depth 1 -b mf "https://github.com/${GITHUB_REPOSITORY}.git" mf 2>/dev/null || mkdir -p mf
+          rm -rf mf/.git
+          SKIP=$(python3 -c "import json,sys
+          try: j=json.load(open('mf/index.json'))
+          except Exception: print('no'); sys.exit()
+          print('yes' if j.get('asof','')[:7]=='$P' and len(j.get('amcs',[]))>=int('$DONE_AMCS') else 'no')")
+          [ "${{ inputs.force }}" = "true" ] && SKIP=no
+          echo "skip=$SKIP" >> "$GITHUB_OUTPUT"; echo "period $P, already complete: $SKIP"
+      - uses: actions/setup-python@v5
+        if: steps.p.outputs.skip == 'no'
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        if: steps.p.outputs.skip == 'no'
+        with:
+          node-version: '20'
+      - name: Set up fund-disclosures
+        if: steps.p.outputs.skip == 'no'
+        run: |
+          git init -q fd && cd fd && git remote add origin "$FD_REPO" && git fetch -q --depth 1 origin "$FD_SHA" && git checkout -q FETCH_HEAD
+          python -m venv .venv
+          .venv/bin/pip install -q -r requirements.txt playwright
+          .venv/bin/python -m playwright install --with-deps chromium >/dev/null 2>&1 || echo "playwright browser install failed (Kotak/Edelweiss may be skipped)"
+          [ -f package-lock.json ] && npm ci --silent --no-audit --no-fund || npm install --silent --no-audit --no-fund
+          echo "PATH=$PWD/.venv/bin:$PATH" >> "$GITHUB_ENV"
+      - name: Fetch AMC portfolios
+        if: steps.p.outputs.skip == 'no'
+        working-directory: fd
+        run: |
+          npm run -s fetch -- --type=monthly --period=${{ steps.p.outputs.period }} --concurrency=8 2>&1 | tail -150 || true
+          echo "files:"; find data/disclosures/monthly -type f | wc -l
+      - name: Parse portfolios
+        if: steps.p.outputs.skip == 'no'
+        working-directory: fd
+        run: |
+          npm run -s parse:amc -- --type=monthly --period=${{ steps.p.outputs.period }} 2>&1 | tail -120 || true
+          echo "parsed schemes:"; find data/parsed/monthly -name portfolio.json | wc -l
+      - name: Build per-stock holdings
+        if: steps.p.outputs.skip == 'no'
+        run: python3 -I scripts/mf_holdings.py fd ${{ steps.p.outputs.period }} mf
+      - name: Publish mf branch
+        if: steps.p.outputs.skip == 'no'
+        run: |
+          cd mf
+          git init -q -b mf
+          git config user.name "marketpulse mf data"; git config user.email "routine@users.noreply.github.com"
+          git add -A
+          git commit -qm "mf holdings ${{ steps.p.outputs.period }}: $(TZ=Asia/Kolkata date '+%Y-%m-%d %H:%M') IST"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" mf:mf

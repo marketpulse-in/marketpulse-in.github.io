@@ -1,12 +1,22 @@
 /* MarketPulse — stock chart popup.
    Any stock symbol on the site (tags, tables, lists, heatmap, calendar, guidance, concalls) opens a 5-year daily
    price chart: candles or line, 1M–5Y, volume, 50/200-day averages. Plus a "Find a stock" search in the top bar.
-   Data: the `px` branch (scripts/px_data.py, nightly from Yahoo Finance), read from raw.githubusercontent. */
+   Data: the `px` branch (scripts/px_data.py, nightly from Yahoo Finance), read from raw.githubusercontent.
+   Tabs: Price chart · Holding pattern (`hold` branch, scripts/hold_data.py: quarterly shareholding + holders named
+   in the exchange filings, which only name holders above 1%) · Mutual funds (`mf` branch, scripts/mf_holdings.py:
+   every scheme's holding from the AMCs' monthly portfolio disclosures, however small). */
 (() => {
   const { el, F } = window.MP;
   const PX = window.MP_PX || 'https://raw.githubusercontent.com/marketpulse-in/marketpulse-in.github.io/px/';
   let IDX = null; let idxP = null;
   const cache = new Map();
+  const RAW = 'https://raw.githubusercontent.com/marketpulse-in/marketpulse-in.github.io/';
+  const HOLD = window.MP_HOLD || RAW + 'hold/'; const MF = window.MP_MF || RAW + 'mf/';
+  const jcache = new Map();
+  const getJ = (u) => { if (!jcache.has(u)) jcache.set(u, fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((j) => { if (!j) jcache.delete(u); return j; })); return jcache.get(u); };
+  const loadHold = (s) => getJ(HOLD + 'h/' + encodeURIComponent(s) + '.json');
+  const loadMf = (s) => getJ(MF + 'm/' + encodeURIComponent(s) + '.json');
+  const loadMfIdx = () => getJ(MF + 'index.json');
   const loadIndex = () => idxP || (idxP = fetch(PX + 'index.json').then((r) => (r.ok ? r.json() : { rows: [] })).then((j) => {
     IDX = new Map(j.rows.map((r) => [r[0], { n: r[1], last: r[2] }])); IDX.asof = j.asof; return IDX;
   }).catch(() => { IDX = new Map(); return IDX; }));
@@ -80,7 +90,7 @@
 
   // ------------------------------------------------------------ dialog
   const RANGES = [['1M', 31], ['3M', 92], ['6M', 183], ['1Y', 366], ['3Y', 1096], ['5Y', 1830]];
-  const st = { sym: null, range: localGet('mp-ch-range', '1Y'), kind: localGet('mp-ch-kind', 'candle'), bars: null };
+  const st = { sym: null, range: localGet('mp-ch-range', '1Y'), kind: localGet('mp-ch-kind', 'candle'), bars: null, tab: 'px', hold: null, mf: null, mfIdx: null, mfQ: '', mfAmc: '' };
   function localGet(k, d) { try { return localStorage.getItem(k) || d; } catch (e) { return d; } }
   function localSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } }
   let dlg;
@@ -92,6 +102,12 @@
         <div class="sd-px"><span class="sd-last num"></span><span class="sd-chg num"></span></div>
         <button class="sd-x" type="button" aria-label="Close chart">×</button>
       </div>
+      <div class="sd-tabs" role="tablist" aria-label="Stock views">
+        <button type="button" role="tab" data-tab="px" id="sd-t-px" aria-controls="sd-p-px">Price chart</button>
+        <button type="button" role="tab" data-tab="hold" id="sd-t-hold" aria-controls="sd-p-hold">Holding pattern</button>
+        <button type="button" role="tab" data-tab="mf" id="sd-t-mf" aria-controls="sd-p-mf">Mutual funds</button>
+      </div>
+      <div class="sd-pane" data-pane="px" id="sd-p-px" role="tabpanel" aria-labelledby="sd-t-px">
       <div class="sd-ctl">
         <div class="seg sd-range" role="group" aria-label="Period">${RANGES.map(([k]) => `<button type="button" data-v="${k}">${k}</button>`).join('')}</div>
         <div class="seg sd-kind" role="group" aria-label="Chart type"><button type="button" data-v="candle">Candles</button><button type="button" data-v="line">Line</button></div>
@@ -99,19 +115,36 @@
       </div>
       <div class="sd-read num" aria-live="off"></div>
       <div class="sd-plot"></div>
-      <p class="note sd-foot"></p>`;
+      <p class="note sd-foot"></p>
+      </div>
+      <div class="sd-pane" data-pane="hold" id="sd-p-hold" role="tabpanel" aria-labelledby="sd-t-hold" hidden></div>
+      <div class="sd-pane" data-pane="mf" id="sd-p-mf" role="tabpanel" aria-labelledby="sd-t-mf" hidden></div>`;
     document.body.append(dlg);
     dlg.querySelector('.sd-x').addEventListener('click', () => dlg.close());
     dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
     dlg.addEventListener('close', () => { st.sym = null; if (location.hash.includes('chart=')) history.replaceState(null, '', location.hash.replace(/[?&]chart=[^&]*/, '')); });
     dlg.querySelectorAll('.sd-range button').forEach((b) => b.addEventListener('click', () => { st.range = b.dataset.v; localSet('mp-ch-range', st.range); paint(); }));
     dlg.querySelectorAll('.sd-kind button').forEach((b) => b.addEventListener('click', () => { st.kind = b.dataset.v; localSet('mp-ch-kind', st.kind); paint(); }));
-    addEventListener('resize', () => { if (dlg.open) paint(); });
+    dlg.querySelectorAll('.sd-tabs button').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
+    dlg.querySelector('.sd-tabs').addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+      const tabs = ['px', 'hold', 'mf']; const i = (tabs.indexOf(st.tab) + (e.key === 'ArrowRight' ? 1 : 2)) % 3;
+      setTab(tabs[i]); dlg.querySelector(`.sd-tabs [data-tab="${tabs[i]}"]`).focus();
+    });
+    addEventListener('resize', () => { if (!dlg.open) return; if (st.tab === 'px') paint(); else if (st.tab === 'hold') paintHold(); });
   }
-  async function open(sym) {
+  function setTab(t) {
+    st.tab = t;
+    dlg.querySelectorAll('.sd-tabs button').forEach((b) => { const on = b.dataset.tab === t; b.setAttribute('aria-selected', on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1; });
+    dlg.querySelectorAll('.sd-pane').forEach((p) => { p.hidden = p.dataset.pane !== t; });
+    if (st.sym) { const h = location.hash.replace(/[?&]tab=[^&]*/, ''); if (h.includes('chart=')) history.replaceState(null, '', h + (t === 'px' ? '' : '&tab=' + t)); }
+    if (t === 'px') paint(); else if (t === 'hold') showHold(); else showMf();
+  }
+  async function open(sym, tab) {
     if (!dlg) build();
     await loadIndex();
-    st.sym = sym; st.bars = null;
+    st.sym = sym; st.bars = null; st.hold = null; st.mf = null; st.mfQ = ''; st.mfAmc = '';
+    dlg.querySelector('[data-pane="hold"]').replaceChildren(); dlg.querySelector('[data-pane="mf"]').replaceChildren();
     const info = IDX.get(sym) || { n: sym };
     dlg.querySelector('#sym-title').textContent = info.n;
     dlg.querySelector('.sd-sub').replaceChildren(el('span', 'sd-sym', sym), document.createTextNode(' · NSE · daily'));
@@ -121,6 +154,7 @@
     const foot = dlg.querySelector('.sd-foot'); foot.replaceChildren(document.createTextNode('Daily prices from Yahoo Finance, adjusted for splits and bonuses (not dividends), refreshed every trading evening. '));
     const a = el('a', null, 'Open on NSE ↗'); a.href = nse; a.target = '_blank'; a.rel = 'noopener'; foot.append(a);
     if (!dlg.open) dlg.showModal();
+    setTab(tab && ['hold', 'mf'].includes(tab) ? tab : 'px');
     try { st.bars = await loadSym(sym); } catch (e) { if (st.sym === sym) dlg.querySelector('.sd-plot').replaceChildren(el('p', 'err', 'No price history for this stock yet. New listings and renamed symbols appear after the next nightly update.')); return; }
     if (st.sym !== sym) return;
     const B = st.bars; const L = B[B.length - 1], P = B[B.length - 2];
@@ -142,7 +176,7 @@
   }
 
   function paint() {
-    if (!st.bars || !dlg.open) return;
+    if (!st.bars || !dlg.open || st.tab !== 'px') return;
     dlg.querySelectorAll('.sd-range button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === st.range ? 'true' : 'false'));
     dlg.querySelectorAll('.sd-kind button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === st.kind ? 'true' : 'false'));
     const all = st.bars; const m50 = sma(all, 50), m200 = sma(all, 200);
@@ -223,11 +257,173 @@
       .on('pointerleave', () => { vx.attr('opacity', 0); hy.attr('opacity', 0); read.innerHTML = legend; });
   }
 
+  // ------------------------------------------------------------ holding pattern tab
+  const CATS = [['Promoters', 'var(--s1)'], ['FIIs', 'var(--s2)'], ['DIIs', 'var(--s3)'], ['Government', 'var(--s6)'], ['Public', 'var(--s4)'], ['Others', 'var(--faint)']];
+  const LISTS = [['promoters', 'Promoters'], ['fii', 'FIIs'], ['dii', 'DIIs'], ['public', 'Public']];
+  const pp = (v) => (v == null ? '—' : (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(2) + ' pp');
+  const lastIdx = (a) => { for (let i = a.length - 1; i >= 0; i--) if (a[i] != null) return i; return -1; };
+  const cr = (v) => (v == null ? '—' : v >= 1e7 * 1000 ? '₹' + (v / 1e7).toLocaleString('en-IN', { maximumFractionDigits: 0 }) + ' Cr' : '₹' + (v / 1e7).toLocaleString('en-IN', { maximumFractionDigits: 1 }) + ' Cr');
+  const sh = (v) => { if (v == null) return '—'; const a = Math.abs(v); return a >= 1e7 ? (v / 1e7).toFixed(2) + ' Cr' : a >= 1e5 ? (v / 1e5).toFixed(2) + ' L' : Math.round(v).toLocaleString('en-IN'); };
+
+  async function showHold() {
+    const pane = dlg.querySelector('[data-pane="hold"]'); const sym = st.sym;
+    if (st.hold && st.hold.s === sym) { paintHold(); return; }
+    pane.replaceChildren(el('p', 'note sd-wait', 'Loading shareholding…'));
+    const h = await loadHold(sym);
+    if (st.sym !== sym) return;
+    if (!h || !h.k || !h.k.length) {
+      pane.replaceChildren(el('p', 'err', 'No shareholding data for this stock yet. It is filled in stock by stock (largest companies first) and refreshed every two weeks, or every few days while new quarters are being filed.'), mfLinkBtn());
+      return;
+    }
+    st.hold = h; paintHold();
+  }
+  function mfLinkBtn() {
+    const b = el('button', 'sd-mfbtn', 'Mutual fund holdings: every scheme, not just those above 1% →'); b.type = 'button';
+    b.addEventListener('click', () => { setTab('mf'); dlg.querySelector('#sd-t-mf').focus(); });
+    return b;
+  }
+  function paintHold() {
+    const h = st.hold; if (!h || st.tab !== 'hold') return;
+    const pane = dlg.querySelector('[data-pane="hold"]'); pane.replaceChildren();
+    const cats = CATS.filter(([k]) => h.cat[k] && h.cat[k].some((v) => v != null));
+    const n = h.k.length, L = n - 1;
+    // latest quarter chips
+    const sum = el('div', 'hp-sum');
+    cats.forEach(([k, c]) => {
+      const a = h.cat[k]; const v = a[L]; const d = v != null && a[L - 1] != null ? v - a[L - 1] : null;
+      const chip = el('div', 'hp-chip'); const sw = el('i'); sw.style.background = c;
+      const lab = el('span', 'hp-lab'); lab.append(sw, k);
+      chip.append(lab, el('b', 'num', v == null ? '—' : v.toFixed(2) + '%'), el('span', 'num hp-d ' + (d > 0 ? 'up' : d < 0 ? 'down' : ''), d == null ? '' : pp(d) + ' QoQ'));
+      sum.append(chip);
+    });
+    pane.append(el('p', 'hp-asof note', `As of ${h.q[L]} · % of total shares · change vs previous quarter`), sum);
+    // stacked 100% bars, one per quarter
+    const box = el('div', 'hp-plot'); pane.append(box);
+    const W = Math.min(box.getBoundingClientRect().width || dlg.clientWidth - 40 || 800, innerWidth - 24), H = 220, mL = 34, mR = 6, mT = 8, mB = 24;
+    const svg = d3.select(box).append('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('width', '100%').attr('height', H).attr('role', 'img')
+      .attr('aria-label', `Shareholding by category, ${h.q[0]} to ${h.q[L]}`);
+    const x = d3.scaleBand().domain(d3.range(n)).range([mL, W - mR]).padding(0.25);
+    const y = d3.scaleLinear().domain([0, 100]).range([H - mB, mT]);
+    [0, 25, 50, 75, 100].forEach((t) => { svg.append('line').attr('x1', mL).attr('x2', W - mR).attr('y1', y(t)).attr('y2', y(t)).attr('stroke', 'var(--grid)'); svg.append('text').attr('class', 'sd-ax').attr('x', mL - 6).attr('y', y(t) + 4).attr('text-anchor', 'end').text(t + '%'); });
+    const step = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(W / 64))));
+    h.q.forEach((q, i) => { if (i % step === 0 || i === L) svg.append('text').attr('class', 'sd-ax').attr('x', x(i) + x.bandwidth() / 2).attr('y', H - 6).attr('text-anchor', 'middle').text(q.replace(/^(\w{3}) (\d{2})(\d{2})$/, '$1 $3')); });
+    const tip = el('div', 'hp-tip'); tip.hidden = true; box.append(tip);
+    for (let i = 0; i < n; i++) {
+      let acc = 0; const g = svg.append('g');
+      cats.forEach(([k, c]) => { const v = h.cat[k][i] || 0; g.append('rect').attr('x', x(i)).attr('width', x.bandwidth()).attr('y', y(acc + v)).attr('height', Math.max(0, y(acc) - y(acc + v))).attr('fill', c); acc += v; });
+      g.append('rect').attr('x', x(i) - x.step() * x.padding() / 2).attr('width', x.step()).attr('y', mT).attr('height', H - mB - mT).attr('fill', 'transparent')
+        .on('pointerenter pointermove', (ev) => {
+          tip.hidden = false; tip.replaceChildren(el('b', null, h.q[i]), ...cats.map(([k]) => el('div', 'num', `${k} ${h.cat[k][i] == null ? '—' : h.cat[k][i].toFixed(2) + '%'}`)));
+          const [px] = d3.pointer(ev, box); tip.style.left = Math.max(0, Math.min(px + 12, box.clientWidth - tip.offsetWidth - 4)) + 'px'; tip.style.top = '8px';
+        })
+        .on('pointerleave', () => { tip.hidden = true; });
+    }
+    // quarterly table (newest first)
+    const show = d3.range(L, Math.max(-1, L - 8), -1);
+    const tw = el('div', 'hp-tw'); const t = el('table', 'hp-tbl'); const th = el('tr'); th.append(el('th', null, ''), ...show.map((i) => el('th', 'num', h.q[i]))); t.append(el('thead')); t.tHead.append(th);
+    const tb = el('tbody');
+    cats.forEach(([k]) => { const tr = el('tr'); tr.append(el('th', null, k), ...show.map((i) => el('td', 'num', h.cat[k][i] == null ? '—' : h.cat[k][i].toFixed(2) + '%'))); tb.append(tr); });
+    if (h.n) { const tr = el('tr', 'hp-n'); tr.append(el('th', null, 'No. of shareholders'), ...show.map((i) => el('td', 'num', h.n[i] == null ? '—' : h.n[i].toLocaleString('en-IN')))); tb.append(tr); }
+    t.append(tb); tw.append(t); pane.append(tw);
+    // named holders
+    const hd = el('h3', 'hp-h', 'Named holders'); pane.append(hd, el('p', 'note hp-note', 'Exchange filings name an institution or person only when it holds more than 1% of the company, so smaller mutual fund positions don’t appear here. Some fund houses also report all their schemes as one line.'));
+    LISTS.forEach(([key, label]) => {
+      const rows = (h.holders || {})[key] || [];
+      const det = el('details', 'hp-list'); if (key === 'dii' || (key === 'promoters' && rows.length && rows.length <= 8)) det.open = true;
+      const tot = h.cat[label] ? h.cat[label][L] : null;
+      det.append(el('summary', null, `${label}${tot != null ? ' · ' + tot.toFixed(2) + '%' : ''} · ${rows.length ? rows.length + ' named' : 'none named'}`));
+      if (rows.length) {
+        const t2 = el('table', 'hp-tbl hp-names'); const hr = el('tr'); hr.append(el('th', null, 'Holder'), el('th', 'num', h.q[L]), el('th', 'num', 'vs ' + h.q[L - 1] || 'prev')); t2.append(el('thead')); t2.tHead.append(hr);
+        const b2 = el('tbody');
+        rows.forEach(([nm, vals]) => {
+          const v = vals[L], p = vals[L - 1]; const d = v != null && p != null ? v - p : null;
+          const tr = el('tr'); tr.append(el('td', null, nm), el('td', 'num', v == null ? (p != null ? 'below 1% / exited' : '—') : v.toFixed(2) + '%'),
+            el('td', 'num ' + (d > 0 ? 'up' : d < 0 ? 'down' : ''), d != null ? pp(d) : v != null && p == null ? 'new' : ''));
+          b2.append(tr);
+        });
+        t2.append(b2); const w = el('div', 'hp-tw'); w.append(t2); det.append(w);
+      }
+      if (key === 'dii') det.append(mfLinkBtn());
+      pane.append(det);
+    });
+    const f = el('p', 'note sd-foot'); f.textContent = `Source: shareholding pattern filed with the exchanges, via Screener.in. Updated ${F.day(h.u)}.`; pane.append(f);
+  }
+
+  // ------------------------------------------------------------ mutual funds tab
+  async function showMf() {
+    const pane = dlg.querySelector('[data-pane="mf"]'); const sym = st.sym;
+    if (st.mf && st.mf.s === sym) { paintMf(); return; }
+    pane.replaceChildren(el('p', 'note sd-wait', 'Loading mutual fund holdings…'));
+    const [m, idx, h, bars] = await Promise.all([loadMf(sym), loadMfIdx(), st.hold && st.hold.s === sym ? st.hold : loadHold(sym), st.bars || loadSym(sym).catch(() => null)]);
+    if (st.sym !== sym) return;
+    if (!st.bars && bars) st.bars = bars;
+    st.mfIdx = idx; if (h && !st.hold) st.hold = h;
+    if (!idx) { pane.replaceChildren(el('p', 'err', 'Mutual fund holdings aren’t loaded yet. They are built each month from the fund houses’ portfolio disclosures, about 10 days after month end.')); return; }
+    st.mf = m || { s: sym, rows: [], asof: idx.asof, prev: idx.prev };
+    paintMf();
+  }
+  function paintMf() {
+    const m = st.mf, idx = st.mfIdx; if (!m || st.tab !== 'mf') return;
+    const pane = dlg.querySelector('[data-pane="mf"]'); pane.replaceChildren();
+    const shares = st.hold && st.hold.s === m.s ? st.hold.shares : null;
+    const px = st.bars && st.bars.length ? st.bars[st.bars.length - 1].c : null;
+    const held = m.rows.filter((r) => r[2] > 0);
+    const totQ = d3.sum(held, (r) => r[2]); const hasPrev = m.rows.some((r) => r[4] != null);
+    const prevQ = hasPrev ? d3.sum(m.rows, (r) => r[4] || 0) : null;
+    const amcs = new Set(held.map((r) => r[1]));
+    const sum = el('div', 'hp-sum');
+    const chip = (lab, val, sub, cls) => { const c = el('div', 'hp-chip'); c.append(el('span', 'hp-lab', lab), el('b', 'num', val), el('span', 'num hp-d ' + (cls || ''), sub || '')); sum.append(c); };
+    chip('Schemes holding', String(held.length), `${amcs.size} fund house${amcs.size === 1 ? '' : 's'}`);
+    chip('Shares held by MFs', sh(totQ), prevQ != null ? (totQ - prevQ >= 0 ? '+' : '−') + sh(Math.abs(totQ - prevQ)) + ' vs ' + F.month(String(m.prev || '').slice(0, 7)) : '', prevQ != null ? (totQ > prevQ ? 'up' : totQ < prevQ ? 'down' : '') : '');
+    if (shares) chip('% of company', (totQ / shares * 100).toFixed(2) + '%', prevQ != null ? pp((totQ - prevQ) / shares * 100) : '', prevQ != null ? (totQ > prevQ ? 'up' : totQ < prevQ ? 'down' : '') : '');
+    if (px) chip('Value at last close', cr(totQ * px), `at ₹${F.inr(px)}`);
+    pane.append(el('p', 'hp-asof note', `Portfolios as of ${F.day(m.asof)} · every scheme that discloses this stock, however small the position`), sum);
+    if (!m.rows.length) { pane.append(el('p', 'note', 'No mutual fund scheme in the covered fund houses reported holding this stock in its latest monthly portfolio.')); }
+    else {
+      const ctl = el('div', 'sd-ctl');
+      const q = el('input', 'mf-q'); q.type = 'search'; q.placeholder = 'Filter schemes'; q.id = 'mf-q'; q.value = st.mfQ; q.setAttribute('aria-label', 'Filter schemes by name');
+      const sel = el('select', 'mf-amc'); sel.id = 'mf-amc'; sel.setAttribute('aria-label', 'Fund house');
+      sel.append(new Option('All fund houses', ''), ...[...d3.rollup(m.rows, (v) => d3.sum(v, (r) => r[2]), (r) => r[1])].sort((a, b) => b[1] - a[1]).map(([a]) => new Option(amcName(a), a)));
+      sel.value = st.mfAmc;
+      ctl.append(q, sel); pane.append(ctl);
+      const tw = el('div', 'hp-tw mf-tw'); pane.append(tw);
+      const draw = () => {
+        const ql = st.mfQ.toLowerCase();
+        const rows = m.rows.filter((r) => (!st.mfAmc || r[1] === st.mfAmc) && (!ql || r[0].toLowerCase().includes(ql)));
+        const t = el('table', 'hp-tbl mf-tbl'); const hr = el('tr');
+        hr.append(el('th', null, 'Scheme'), el('th', null, 'Fund house'), el('th', 'num', 'Shares'), el('th', 'num', '% of company'), el('th', 'num', '% of scheme'), el('th', 'num', 'Value'), el('th', 'num', hasPrev ? 'Change vs ' + F.month(String(m.prev || '').slice(0, 7)) : 'Change'));
+        t.append(el('thead')); t.tHead.append(hr);
+        const tb = el('tbody');
+        rows.forEach((r) => {
+          const [sc, am, qn, pn, pq] = r; const d = pq == null ? null : qn - pq;
+          const tr = el('tr'); if (qn === 0) tr.className = 'mf-exit';
+          const chg = pq == null ? '' : qn === 0 ? 'exited' : pq === 0 ? 'new' : d === 0 ? 'no change' : (d > 0 ? '+' : '−') + sh(Math.abs(d)) + ` (${(d / pq * 100 >= 0 ? '+' : '−') + Math.abs(d / pq * 100).toFixed(1)}%)`;
+          tr.append(el('td', null, sc), el('td', 'mf-amcn', amcName(am)), el('td', 'num', qn ? sh(qn) : '—'),
+            el('td', 'num', shares && qn ? (qn / shares * 100).toFixed(qn / shares * 100 < 0.01 ? 4 : 2) + '%' : '—'),
+            el('td', 'num', pn == null ? '—' : pn.toFixed(2) + '%'), el('td', 'num', px && qn ? cr(qn * px) : '—'),
+            el('td', 'num ' + (qn === 0 ? 'down' : pq === 0 ? 'up' : d > 0 ? 'up' : d < 0 ? 'down' : ''), chg));
+          tb.append(tr);
+        });
+        t.append(tb); tw.replaceChildren(t);
+        if (!rows.length) tw.append(el('p', 'note', 'No scheme matches this filter.'));
+      };
+      q.addEventListener('input', () => { st.mfQ = q.value; draw(); });
+      sel.addEventListener('change', () => { st.mfAmc = sel.value; draw(); });
+      draw();
+    }
+    const f = el('p', 'note sd-foot');
+    const cov = idx ? `${idx.amcs.length} fund houses${idx.missing && idx.missing.length ? ` (not yet covered: ${idx.missing.map((x) => x[1].replace(/ Mutual Fund$/, '')).join(', ')})` : ''}` : '';
+    f.append(document.createTextNode(`Source: each fund house’s SEBI-mandated monthly portfolio disclosure, downloaded from the AMC website and parsed with the open-source fund-disclosures toolkit. Covers ${cov}. % of company uses shares outstanding from Screener; value uses the last close. Index funds and ETFs are included; derivative positions are not.`));
+    pane.append(f);
+  }
+  const amcName = (id) => { const x = st.mfIdx && st.mfIdx.amcs.find((a) => a[0] === id); return (x ? x[1] : id).replace(/ Mutual Fund$/, '').replace(/ MF$/, ''); };
+
   // ------------------------------------------------------------ boot
   const start = () => {
     addSearch();
     loadIndex().then(() => { decorate(document.body); mo.observe(document.body, { childList: true, subtree: true }); });
-    const m = location.hash.match(/[?&]chart=([^&]+)/); if (m) open(decodeURIComponent(m[1]));
+    const m = location.hash.match(/[?&]chart=([^&]+)/); const t = location.hash.match(/[?&]tab=([a-z]+)/);
+    if (m) open(decodeURIComponent(m[1]), t && t[1]);
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
   window.MPChart = { open };
