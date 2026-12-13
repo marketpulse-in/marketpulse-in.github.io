@@ -1,8 +1,9 @@
 /* Floating market ticker, fixed to the bottom of every page.
    India: Nifty 50, Sensex, Nifty Bank, India VIX from the site's own live data (app.js fires mp:live every 30 s and
    mp:fast every ~2 s in market hours). Crypto and commodities: Hyperliquid's public API (no key, browser CORS allowed).
-   Prices stream over wss://api.hyperliquid.xyz/ws (allMids for the main exchange and for the trade.xyz market, which
-   lists gold, silver, oil, gas, copper, platinum); change is against Hyperliquid's prevDayPx (price 24 hours ago),
+   Prices stream over wss://api.hyperliquid.xyz/ws as each coin's best bid/offer (bbo: every change, several a second for
+   BTC; allMids only arrives about every 12 s), shown as the mid, for the main exchange and the trade.xyz market, which
+   lists gold, silver, oil, gas, copper, platinum; change is against Hyperliquid's prevDayPx (price 24 hours ago),
    refreshed from /info every 5 minutes. Collapsible; the choice is remembered in this browser only. */
 (() => {
   const HL_INFO = 'https://api.hyperliquid.xyz/info', HL_WS = 'wss://api.hyperliquid.xyz/ws';
@@ -95,14 +96,15 @@
     const me = ws; let ping;
     me.onopen = () => {
       retry = 0;
-      me.send(JSON.stringify({ method: 'subscribe', subscription: { type: 'allMids' } }));
-      me.send(JSON.stringify({ method: 'subscribe', subscription: { type: 'allMids', dex: 'xyz' } }));
+      HL_KEYS.forEach((coin) => me.send(JSON.stringify({ method: 'subscribe', subscription: { type: 'bbo', coin } })));
       ping = setInterval(() => { try { me.send(JSON.stringify({ method: 'ping' })); } catch (e) { /* closed */ } }, 50000);
     };
     me.onmessage = (ev) => {
       let d; try { d = JSON.parse(ev.data); } catch (e) { return; }
-      if (d.channel !== 'allMids' || !d.data || !d.data.mids) return;
-      Object.entries(d.data.mids).forEach(([k, v]) => { if (HL_KEYS.has(k)) pend[k] = +v; });
+      if (d.channel !== 'bbo' || !d.data || !HL_KEYS.has(d.data.coin)) return;
+      const [b, a] = d.data.bbo || [];
+      const mid = b && a ? (+b.px + +a.px) / 2 : +(b || a || {}).px;
+      if (mid > 0) pend[d.data.coin] = mid;
       if (!flushT) flushT = setTimeout(flush, 1000);   // repaint at most once a second
     };
     me.onclose = () => { clearInterval(ping); if (ws !== me) return; ws = null; setTimeout(connect, Math.min(60000, 2000 * 2 ** retry++)); };
