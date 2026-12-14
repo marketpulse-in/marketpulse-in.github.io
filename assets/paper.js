@@ -17,6 +17,12 @@
   const rs = (v) => (ok(v) ? (v < 0 ? '−₹' : '₹') + Math.abs(Math.round(v)).toLocaleString('en-IN') : '—');
   const pnlEl = (v) => el('span', signCls(v), ok(v) ? (v > 0 ? '+' : '') + rs(v) : '—');
   const istDay = (iso) => String(iso || '').slice(0, 10);
+  // margin required for a position (Angel One's margin calculator, looked up once at entry by tick.py; both books' are
+  // kept in the Python book: margins / margins_rs). P&L % = P&L / margin required.
+  const marginOf = (p) => { const M = (B.py || {})[eng === 'rs' ? 'margins_rs' : 'margins'] || {}; return p && M[p.id] > 0 ? M[p.id] : null; };
+  const pctOf = (v, m) => (ok(v) && m > 0 ? (v / m) * 100 : null);
+  const pctEl = (v) => el('span', signCls(v), ok(v) ? (v > 0 ? '+' : '') + v.toFixed(2) + '%' : '—');
+  const avgMargin = (ps) => { const m = ps.map(marginOf).filter((x) => x > 0); return m.length ? d3.mean(m) : null; };
   const when = (iso) => (iso ? new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata' }) : '—');
   const today = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
   const net = (p, k) => p.legs.reduce((s, l) => s - l.side * l[k], 0);   // per unit: + credit received / − debit paid
@@ -41,9 +47,13 @@
     const todayR = d3.sum(trades.filter((t) => istDay(t.closed) === d0), (t) => t.pnl);
     const wins = trades.filter((t) => t.pnl > 0).length;
     const todayAll = todayR + d3.sum(open.filter((p) => p.strategy !== 'ema' || istDay(p.opened) === d0), (p) => p.mark_pnl);
+    // capital: the margin needed to run every strategy at once = sum over underlying x strategy of its average margin
+    const cap = (ps) => d3.sum(d3.groups(ps, (p) => p.u + '|' + p.strategy), ([, g]) => avgMargin(g) || 0);
+    const capAll = cap(trades.concat(open)), capToday = cap(trades.filter((t) => istDay(t.closed) === d0).concat(open.filter((p) => p.strategy !== 'ema' || istDay(p.opened) === d0)));
+    const pctTxt = (v, c) => (c > 0 ? ` · ${(v >= 0 ? '+' : '') + ((v / c) * 100).toFixed(2)}% of ${rs(c)} margin` : '');
     kpis($('#pt-kpis'), [
-      { k: 'Total P&L', v: rs(realized + mtm), cls: signCls(realized + mtm), s: `${rs(realized)} booked · ${rs(mtm)} open` },
-      { k: 'Today', v: rs(todayAll), cls: signCls(todayAll), s: 'booked today + open intraday trades' },
+      { k: 'Total P&L', v: rs(realized + mtm), cls: signCls(realized + mtm), s: `${rs(realized)} booked · ${rs(mtm)} open${pctTxt(realized + mtm, capAll)}` },
+      { k: 'Today', v: rs(todayAll), cls: signCls(todayAll), s: `booked today + open intraday trades${pctTxt(todayAll, capToday)}` },
       { k: 'Open positions', v: F.int(open.length), s: open.length ? `${rs(mtm)} mark-to-market` : 'none right now' },
       { k: 'Closed trades', v: F.int(trades.length), s: trades.length ? `${Math.round((wins / trades.length) * 100)}% winners` : 'none yet' },
     ]);
@@ -58,8 +68,10 @@
       else if (s === 'ema') status = ((P.ema || {})[u] || {}).status === 'ok' ? 'Waiting for a cross' : (((P.ema || {})[u] || {}).status || 'Starting');
       else if (!((P.markets || {})[u] || {}).open) status = 'Market closed';
       const adjToday = d3.sum(td, nAdj) + (op ? nAdj(op) : 0);
-      rows.push({ u, s, status, adj: s === 'straddle' || s === 'strangle' ? adjToday : null, today: d3.sum(td, (t) => t.pnl) + (op && (s !== 'ema' || istDay(op.opened) === d0) ? op.mark_pnl : 0), open: op ? op.mark_pnl : null,
-        total: d3.sum(tr, (t) => t.pnl) + (op ? op.mark_pnl : 0), n: tr.length, win: tr.length ? (tr.filter((t) => t.pnl > 0).length / tr.length) * 100 : null,
+      const tdy = d3.sum(td, (t) => t.pnl) + (op && (s !== 'ema' || istDay(op.opened) === d0) ? op.mark_pnl : 0), tot = d3.sum(tr, (t) => t.pnl) + (op ? op.mark_pnl : 0);
+      const mToday = avgMargin(td.concat(op && (s !== 'ema' || istDay(op.opened) === d0) ? [op] : [])), mAll = avgMargin(tr.concat(op ? [op] : []));
+      rows.push({ u, s, status, adj: s === 'straddle' || s === 'strangle' ? adjToday : null, today: tdy, open: op ? op.mark_pnl : null,
+        todayPct: pctOf(tdy, mToday), total: tot, totalPct: pctOf(tot, mAll), margin: mAll, n: tr.length, win: tr.length ? (tr.filter((t) => t.pnl > 0).length / tr.length) * 100 : null,
         best: tr.length ? d3.max(tr, (t) => t.pnl) : null, worst: tr.length ? d3.min(tr, (t) => t.pnl) : null });
     }));
     T.score.set(rows);
@@ -180,7 +192,10 @@
       { key: 'status', label: 'Today', wrap: true },
       { key: 'adj', label: 'Adj. today', num: true, fmt: (v) => (ok(v) ? F.int(v) : '—') },
       { key: 'today', label: 'Today ₹', num: true, fmt: pnlEl },
+      { key: 'todayPct', label: 'Today %', num: true, fmt: pctEl },
       { key: 'total', label: 'Total ₹', num: true, fmt: pnlEl },
+      { key: 'totalPct', label: 'Total %', num: true, fmt: pctEl },
+      { key: 'margin', label: 'Margin ₹', num: true, fmt: (v) => (ok(v) ? rs(v) : '—') },
       { key: 'n', label: 'Trades', num: true, fmt: (v) => F.int(v) },
       { key: 'win', label: 'Win %', num: true, fmt: (v) => (ok(v) ? Math.round(v) + '%' : '—') },
       { key: 'best', label: 'Best ₹', num: true, fmt: pnlEl },
@@ -196,6 +211,8 @@
       { key: 'delta', label: 'Net delta', num: true, fmt: (v) => (ok(v) ? (v > 0 ? '+' : '') + v.toFixed(2) : '—') },
       { key: 'adjn', label: 'Adj.', num: true, get: nAdj, fmt: (v, p) => adjEl(v, p) },
       { key: 'mark_pnl', label: 'P&L ₹', num: true, fmt: pnlEl },
+      { key: 'margin', label: 'Margin ₹', num: true, get: marginOf, fmt: (v) => (ok(v) ? rs(v) : '—') },
+      { key: 'pct', label: 'P&L %', num: true, get: (p) => pctOf(p.mark_pnl, marginOf(p)), fmt: pctEl },
       { key: 'sl', label: 'Stop-loss at', num: true, fmt: (v) => (ok(v) ? '−' + rs(v) : 'opposite cross') },
     ], { sort: { key: 'u', dir: 1 }, empty: 'No open paper positions.' });
     T.ema = makeTable($('#pt-ema'), [
@@ -218,6 +235,7 @@
       { key: 'out', label: 'Exit', num: true, get: (p) => net(p, 'exit'), fmt: (v) => F.inr(Math.abs(v)) },
       { key: 'adjn', label: 'Adj.', num: true, get: nAdj, fmt: (v, p) => adjEl(v, p) },
       { key: 'pnl', label: 'P&L ₹', num: true, fmt: pnlEl },
+      { key: 'pct', label: 'P&L %', num: true, get: (t) => pctOf(t.pnl, marginOf(t)), fmt: pctEl },
       { key: 'reason', label: 'Why closed', wrap: true, fmt: (v) => ({ 'exit time': 'Exit time', 'stop-loss': 'Stop-loss (30%)' })[v] || (v ? v[0].toUpperCase() + v.slice(1) : '—') },
     ], { sort: { key: 'closed', dir: -1 }, limit: () => 200, empty: 'No closed paper trades yet.' });
     seg('pt-u', (v) => { pick = v; if (P) paint(); paintCmp(); });

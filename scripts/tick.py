@@ -79,6 +79,7 @@ def main():
     paper_push = rs_push = 0.0
     mfail = {}          # position id -> failed margin lookups this run
     rs_book = load_rs(paper)
+    paper = apply_restore(paper, rs_book)
     rust = RS.Rust(rs_book, binpath=RS.BIN if rs_book is not None else "")
     feed = FD.Feed(END)
     feed.start()
@@ -214,6 +215,41 @@ def margins(key, jwt, paper, rust, now, fail, per_tick=6):
                 print(f"OK margin {name} {pid}: {v}", flush=True)
             else:
                 fail[(name, pid)] = fail.get((name, pid), 0) + 1
+
+
+def apply_restore(paper, rs_book, path=os.path.join(os.path.dirname(os.path.abspath(__file__)), "paper_restore.json")):
+    """One-time book repair described in scripts/paper_restore.json (applied once: the book remembers the repair's id).
+    The Python book becomes the Rust book's open positions, EMA state and trades (same rules, same quotes) plus the
+    `history` trades; positions/trades listed in `void` leave both books and are listed under "voided"."""
+    try:
+        R = json.load(open(path))
+    except (OSError, ValueError):
+        return paper
+    if paper.off or rs_book is None or paper.st.get("restore") == R["id"]:
+        return paper
+    void = set(R.get("void") or [])
+    note = {"reason": R.get("void_reason", "voided"), "at": dt.datetime.now(IST).isoformat(timespec="seconds")}
+    gone = []
+    if rs_book.get("restore") != R["id"]:
+        for k in ("open", "trades"):
+            gone += [dict(id=x["id"], u=x["u"], strategy=x["strategy"], opened=x.get("opened"), **note) for x in rs_book.get(k) or [] if x["id"] in void]
+            rs_book[k] = [x for x in rs_book.get(k) or [] if x["id"] not in void]
+        rs_book["voided"] = (rs_book.get("voided") or []) + gone
+        rs_book["restore"] = R["id"]
+    st = json.loads(json.dumps(rs_book))
+    for k in ("cmp", "copied_from_python", "restore", "voided"):
+        st.pop(k, None)
+    hist = [t for t in R.get("history") or [] if t["id"] not in void]
+    st["trades"] = hist + [t for t in st.get("trades") or [] if t["id"] not in {h["id"] for h in hist}]
+    st["started"] = R.get("started") or st.get("started")
+    st["margins"] = paper.st.get("margins") or {}
+    st["voided"] = (paper.st.get("voided") or []) + (gone or [dict(id=i, **note) for i in void])
+    st["restore"] = R["id"]
+    print(f"OK paper: book repaired ({R['id']}): {len(st.get('open') or [])} open, {len(st['trades'])} closed, voided {sorted(void)}; "
+          f"replaced a book with {len(paper.st.get('open') or [])} open, {len(paper.st.get('trades') or [])} closed", flush=True)
+    np = PT.Paper(st)
+    np.dirty = np.event = True
+    return np
 
 
 def load_rs(paper):
