@@ -150,11 +150,11 @@
       });
     });
     if (Object.keys(pt).length) fastAt = Date.now();
-    if (changed && started && location.hash.split(/[/?]/)[0] === '#live' && !document.hidden && Date.now() - fastPaint > 1500) { fastPaint = Date.now(); show(); }
+    if (changed && started && location.hash.split(/[/?]/)[0] === '#live' && !document.hidden && Date.now() - fastPaint > 400) { fastPaint = Date.now(); show(); }
   });
   function showUpdated() {
     const L = (P.rules && Object.keys(P.rules).length ? P.rules : (B.py || {}).rules) || {};
-    $('#pt-updated').textContent = `${ENG[eng]} engine · updated ${when(P.updated)} IST · ${Date.now() - fastAt < 15000 ? 'P&L streaming live (every ~2 seconds)' : 'P&L refreshes every 30 seconds in market hours'} · lots: ` + Object.entries(L.lots || {}).map(([u, q]) => `${U[u] || u} ${F.int(q)}`).join(', ');
+    $('#pt-updated').textContent = `${ENG[eng]} engine · updated ${when(P.updated)} IST · ${Date.now() - fastAt < 15000 ? 'P&L streaming live (twice a second)' : 'P&L refreshes every 30 seconds in market hours'} · lots: ` + Object.entries(L.lots || {}).map(([u, q]) => `${U[u] || u} ${F.int(q)}`).join(', ');
   }
 
   // Python vs Rust: decision time per update and whether the two books agree

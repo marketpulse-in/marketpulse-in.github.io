@@ -1409,7 +1409,7 @@
     const sess = L.session ? F.day(L.session) : '';
     const pill = (open) => { const p = el('span', 'live-pill' + (open ? '' : ' closed')); p.append(el('span', 'dot'), open ? 'Market open' : 'Market closed'); return p; };
     $('#lv-status').replaceChildren(pill(L.market_open),
-      el('span', '', L.market_open ? (L.tick ? `Prices as of ${istFmt(L.tick, { hour: 'numeric', minute: '2-digit', second: '2-digit' })} IST · ${feedLive() ? 'streaming live, updates every 2 seconds' : 'refreshing every 30 seconds'}` : `Updated ${upd} IST · prices refresh every 30 seconds`) : `Last session ${sess}${L.last_trade ? ', last trade ' + istFmt(L.last_trade, { hour: 'numeric', minute: '2-digit' }) + ' IST' : ''} · checked ${istFmt(L.updated, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} IST`));
+      el('span', '', L.market_open ? (L.tick ? `Prices as of ${istFmt(L.tick, { hour: 'numeric', minute: '2-digit', second: '2-digit' })} IST · ${feedLive() ? 'streaming live, updates twice a second' : 'refreshing every 30 seconds'}` : `Updated ${upd} IST · prices refresh every 30 seconds`) : `Last session ${sess}${L.last_trade ? ', last trade ' + istFmt(L.last_trade, { hour: 'numeric', minute: '2-digit' }) + ' IST' : ''} · checked ${istFmt(L.updated, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} IST`));
 
     // overview strip
     const bar = $('#ov-live'); bar.hidden = false; bar.replaceChildren(pill(L.market_open));
@@ -1696,7 +1696,7 @@
     L.tick = F.updated;
     document.dispatchEvent(new CustomEvent('mp:fast', { detail: F }));   // paper trading (assets/paper.js) reads F.pt
     const now = Date.now();
-    if (!document.hidden && now - feedPaint > 1500) {
+    if (!document.hidden && now - feedPaint > 400) {
       feedPaint = now;
       try { renderLive(); } catch (e) { console.error('renderLive', e); }
       document.dispatchEvent(new CustomEvent('mp:live', { detail: L }));

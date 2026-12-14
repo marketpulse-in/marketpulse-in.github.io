@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Real-time feed for the Live page: index levels, ATM straddle prices and paper-trading P&L every ~2 seconds. Stdlib only.
+"""Real-time feed for the Live page: index levels, ATM straddle prices and paper-trading P&L twice a second. Stdlib only.
 
 Runs as a background thread inside tick.py (which stays the source of truth every 30 s). After each 30-second tick,
 tick.py hands over what to watch -- the indices, each expiry's ATM call + put and the spot it is measured against, and
@@ -25,7 +25,8 @@ import orderflow as OF  # noqa: E402  (login with feed token, WS client)
 import paper as PT  # noqa: E402  (opx)
 
 IST = OF.IST
-PUB_EVERY = float(os.environ.get("FEED_EVERY", "2"))
+PUB_EVERY = float(os.environ.get("FEED_EVERY", "0.5"))   # twice a second; sent over one WebSocket to /pubws
+POST_EVERY = 2.0     # fallback when the publishing WebSocket is down: POST /pub no more often than this (free-plan request limit)
 STALE = 120          # stop publishing when tick.py has not refreshed the watch list for this long (seconds)
 XT = {"NSE": 1, "NFO": 2, "BSE": 3, "BFO": 4, "MCX": 5}
 
@@ -128,6 +129,30 @@ class Feed(threading.Thread):
 
     def publish(self, msg):
         body = json.dumps(msg, separators=(",", ":")).encode()
+        now = time.time()
+        if getattr(self, "pws", None) is None and now >= getattr(self, "pws_retry", 0):
+            try:
+                host = self.url.split("://", 1)[1].split("/", 1)[0]
+                self.pws = OF.WS(host, "/pubws", {"Authorization": "Bearer " + self.key, "User-Agent": "marketpulse-feed/1"})
+                self.pws_t = now
+                print("OK feed: publishing over a WebSocket (twice a second)", flush=True)
+            except Exception as e:
+                self.pws, self.pws_retry = None, now + 60
+                print(f"WARN feed: publishing WebSocket refused, using POST every {POST_EVERY:.0f} s: {type(e).__name__}: {str(e)[:120]}", flush=True)
+        if self.pws is not None:
+            try:
+                self.pws.send(body); self.pws_t = now
+                self.sent += 1; self.fails = 0
+                if self.sent == 1 or self.sent % 3600 == 0:
+                    print(f"OK feed: {self.sent} updates sent ({len(msg['idx'])} indices, {sum(len(v) for v in msg['st'].values())} straddles, "
+                          f"{sum(len(v) for v in msg['pt'].values())} paper positions)", flush=True)
+                return
+            except Exception as e:
+                print(f"WARN feed: publishing WebSocket dropped: {type(e).__name__}: {str(e)[:120]}", flush=True)
+                self.pws_close(); self.pws_retry = now + 5
+        if now - getattr(self, "post_t", 0) < POST_EVERY:
+            return
+        self.post_t = now
         req = urllib.request.Request(self.url + "/pub", data=body, method="POST",
                                      headers={"Authorization": "Bearer " + self.key, "Content-Type": "application/json",
                                               "User-Agent": "marketpulse-feed/1"})   # Cloudflare refuses Python's default agent (error 1010)
@@ -141,6 +166,24 @@ class Feed(threading.Thread):
             self.fails += 1
             if self.fails in (1, 10) or self.fails % 300 == 0:
                 print(f"WARN feed: publish failed x{self.fails}: {type(e).__name__}: {str(e)[:120]}", flush=True)
+
+    def pws_close(self):
+        try:
+            if getattr(self, "pws", None) is not None:
+                self.pws.close()
+        except Exception:
+            pass
+        self.pws = None
+
+    def pws_keep(self, t):
+        # keep the publishing socket open through quiet spells (answered by the relay without waking it)
+        if getattr(self, "pws", None) is not None and t - self.pws_t > 30:
+            try:
+                self.pws.send("ping"); self.pws_t = t
+                while self.pws.recv() is not None:   # drain the 'pong' replies
+                    pass
+            except Exception:
+                self.pws_close()
 
     def run(self):
         if not self.on:
@@ -181,6 +224,7 @@ class Feed(threading.Thread):
                             self.q[p["tok"]] = p
                     if t - ping > 25:
                         ws.send("ping"); ping = t
+                    self.pws_keep(t)
                     if t - last_pub >= PUB_EVERY:
                         msg = self.message(ctx, dt.datetime.now(IST))
                         sig = json.dumps([msg["idx"], msg["st"], msg["pt"]], sort_keys=True)
