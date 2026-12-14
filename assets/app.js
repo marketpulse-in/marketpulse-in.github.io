@@ -1772,7 +1772,6 @@
     // (the "Updated …" badge in the top bar was removed at the user's request; pages carry their own times)
     const ft = $('#fresh-text'); if (ft) ft.textContent = `Updated ${gen.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })} IST`;
     if (ageH > 80 && $('#fresh-dot')) $('#fresh-dot').classList.add('stale');
-    $('#foot-updated').textContent = `MarketPulse · data published ${gen.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' })} IST`;
     const res = await Promise.allSettled(pending);
     res.forEach((r, i) => { if (r.status === 'fulfilled') D[names[i]] = r.value; else console.warn(r.reason); });
     $('#loading').hidden = true;
