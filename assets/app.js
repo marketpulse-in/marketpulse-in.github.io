@@ -361,7 +361,10 @@
     });
 
     // KPIs
-    const sb = M.stock_breadth_1d || {}, vix = M.vix || {}, fii = (M.fii_oi || {}).FII || {};
+    const lbd = liveBroad && SW.breadth ? Object.entries(SW.breadth).sort().pop() : null;   // live: today's NSE breadth
+    const sb = lbd && lbd[1].adv + lbd[1].dec > 0 ? { up: lbd[1].adv, down: lbd[1].dec, up_pct: (100 * lbd[1].adv) / (lbd[1].adv + lbd[1].dec + (lbd[1].unch || 0)) }
+      : (M.stock_breadth_1d || {});
+    const vix = M.vix || {}, fii = (M.fii_oi || {}).FII || {};
     const hh = (D.highs && D.highs.history) || []; const hl = hh[hh.length - 1], hp = hh[hh.length - 2];
     const dl = D.deals || {}; const dv = d3.sum(dl.rows || [], (r) => r.value_cr);
     const mm = mcxSummary();
@@ -416,13 +419,18 @@
 
     // breadth
     chart($('#ov-breadth'), (node, w) => {
-      const days = (M.breadth && M.breadth.daily) || [];
+      const lb = liveBroad && SW.breadth && Object.keys(SW.breadth).length
+        ? Object.entries(SW.breadth).sort().map(([date, v]) => ({ date, adv: v.adv, dec: v.dec })) : null;
+      const days = lb || (M.breadth && M.breadth.daily) || [];
+      const note = $('#ov-breadth').closest('.card').querySelector('.card-head .note');
+      if (note) note.textContent = lb ? 'Advancing vs declining NSE mainboard stocks each session this week · live from NSE' : 'Advancing vs declining NSE stocks each session';
       groupBars(node, w, {
         height: 200, label: 'Advancing and declining stocks each session', cats: days, catLabel: (d) => d3.utcFormat('%a %-d')(parseDay(d.date)),
         groups: [{ key: 'adv', label: 'Advancing', color: 'var(--up)' }, { key: 'dec', label: 'Declining', color: 'var(--down)' }],
         value: (d, g) => d[g.key], valFmt: F.int, yFmt: (v) => F.int(v), showValues: true, tipTitle: (d) => F.day(d.date),
       });
     });
+    redraw($('#ov-breadth'));   // re-render with live breadth (the resize observer only redraws on a size change)
 
     // movers
     const ml = (list, ul) => { ul.replaceChildren(...(list || []).slice(0, 8).map((r) => { const li = el('li'); const nm = el('span', 'nm', r.name || r.symbol); nm.append(el('small', '', r.symbol)); li.append(nm, signed(r.week_pct)); li.title = `${r.name} · close ₹${F.inr(r.close)} · mcap ₹${F.int(r.mcap_cr)} cr`; return li; })); };

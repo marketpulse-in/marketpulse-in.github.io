@@ -113,7 +113,7 @@ def nse_indices():
     return None, []
 
 
-def sectors_week(prev_file):
+def sectors_week(prev_file, wrap=None):
     ts, rows = nse_indices()
     if not ts:
         return None
@@ -147,7 +147,17 @@ def sectors_week(prev_file):
         if nm in BROAD:
             broad[nm] = dict(name=BROAD[nm], **row)
     items.sort(key=lambda x: -(x["week_pct"] if x["week_pct"] is not None else -1e9))
-    return dict(nse_time=ts, session=session.isoformat(), week_start=monday, base_from=base_from, base_all=base, items=items,
+    # daily breadth (NSE market wrap: mainboard EQ stocks advancing / declining), one entry per session this week
+    breadth = {d: v for d, v in (prev.get("breadth") or {}).items() if same and d >= monday}
+    st = (wrap or {}).get("stocks") or {}
+    try:
+        wd = dt.datetime.strptime(str((wrap or {}).get("nseTimestamp", ""))[:11], "%d-%b-%Y").date().isoformat()
+    except ValueError:
+        wd = None
+    if wd and wd >= monday and st.get("advanced") is not None:
+        breadth[wd] = dict(adv=st["advanced"], dec=st.get("declined"), unch=st.get("unchanged"), n=st.get("count"),
+                           final=bool((wrap or {}).get("final")))
+    return dict(breadth=breadth, nse_time=ts, session=session.isoformat(), week_start=monday, base_from=base_from, base_all=base, items=items,
                 broad=[broad[k] for k in BROAD if k in broad], indices_up=up, indices_total=total)
 
 
@@ -180,7 +190,7 @@ def main():
                source="Yahoo Finance (a few minutes delayed)" + ("; NSE live feed" if wrap else ""),
                indices=indices, nifty50=stocks, nse_wrap=wrap)
     try:
-        sw = sectors_week(sys.argv[2] if len(sys.argv) > 2 else "")
+        sw = sectors_week(sys.argv[2] if len(sys.argv) > 2 else "", wrap)
     except Exception as e:
         print("WARN sectors_week", e); sw = None
     if sw:
