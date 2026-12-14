@@ -19,6 +19,7 @@ import straddle as S  # noqa: E402  (login, quotes, contracts, UNDERLYINGS, SCRI
 import paper as PT  # noqa: E402  (paper trading, `paper` branch)
 import paper_rs as RS  # noqa: E402  (the same rules in Rust, side by side, `paper-rs` branch)
 import feed as FD  # noqa: E402  (real-time relay: the same prices every ~2 s over a WebSocket, scripts/feed.py)
+import skew_live as SK  # noqa: E402  (Nifty 30-day volatility skew every 5 minutes -> skew_live.json on `live`)
 
 BASE, END = sys.argv[1], float(sys.argv[2])
 IST = S.IST
@@ -83,6 +84,7 @@ def main():
     rust = RS.Rust(rs_book, binpath=RS.BIN if rs_book is not None else "")
     feed = FD.Feed(END)
     feed.start()
+    skew, skp, sk_t = load_skew(), None, 0.0
     while time.time() < END:
         now = dt.datetime.now(IST)
         nse, mcx = open_now(("09:15", "15:30"), now), open_now(("09:00", "23:55"), now)
@@ -101,9 +103,25 @@ def main():
                     plans = {U["name"]: S.contracts(master, U, now) for U in S.UNDERLYINGS}
                     paper.replan(master, now)
                     rust.replan(paper.plans)
+                    try:
+                        skp = SK.plan(master, now.date())
+                    except Exception as e:
+                        skp = None; print(f"WARN skew plan: {type(e).__name__}: {str(e)[:160]}", flush=True)
                     planned, master = now.date(), True   # plans kept; drop the 39 MB list
                 tick = one_tick(key, jwt, plans, now, nse, mcx)
                 fails = 0
+                if nse and skp and time.time() - sk_t >= SK.EVERY:
+                    sk_t = time.time()
+                    try:
+                        v = SK.compute(key, jwt, skp, now)
+                        if v:
+                            skew["now"] = v; skew.setdefault("days", {})[v["date"]] = {k: v[k] for k in ("rr25", "put25", "call25", "atm", "fut", "t")}
+                            if not skew.get("logged"):
+                                print(f"OK skew {v['t'][11:16]} rr25={v['rr25']} atm={v['atm']} put25={v['put25']} call25={v['call25']}", flush=True); skew["logged"] = 1
+                    except Exception as e:
+                        print(f"WARN skew: {type(e).__name__}: {str(e)[:160]}", flush=True)
+                if tick and (skew.get("now") or {}).get("date") == now.date().isoformat():
+                    tick["skew"] = skew["now"]
                 pyms = None
                 try:
                     RS.begin()
@@ -137,6 +155,8 @@ def main():
             ticks = [t for t in ticks if tick["t"] - t["t"] <= TAIL] + [tick]
             slot = tick["t"] - tick["t"] % 30
             files = {"live.json": lj, "straddle_series.json": sj or "{}"}
+            if skew.get("days"):
+                files["skew_live.json"] = skew_json(skew)
             out = dict(tick, tail=tails(ticks))
             files["tick.json"] = json.dumps(out, separators=(",", ":"))
             for t in ticks[-KEEP:]:
@@ -146,7 +166,10 @@ def main():
             if push(files, f"tick: {now:%Y-%m-%d %H:%M:%S} IST"):
                 base_sig = sig
         elif lj and sig != base_sig:   # markets shut: still publish a fresh snapshot
-            if push({"live.json": lj, "straddle_series.json": sj or "{}"}, f"live: {now:%Y-%m-%d %H:%M} IST"):
+            fl = {"live.json": lj, "straddle_series.json": sj or "{}"}
+            if skew.get("days"):
+                fl["skew_live.json"] = skew_json(skew)
+            if push(fl, f"live: {now:%Y-%m-%d %H:%M} IST"):
                 base_sig = sig
         if paper.dirty and (paper.event or time.time() - paper_push >= 120):
             if push({"paper.json": paper.dump()}, f"paper: {now:%Y-%m-%d %H:%M:%S} IST", branch="paper"):
@@ -165,6 +188,23 @@ def main():
         s = rust.dump()
         if s:
             push({"paper_rs.json": s}, f"paper-rs: {dt.datetime.now(IST):%Y-%m-%d %H:%M:%S} IST", branch="paper-rs")
+
+
+def load_skew():
+    """Live skew carried over from the previous run (skew_live.json on the `live` branch): {"days": {date: {...}}, "now": {...}}."""
+    try:
+        git("fetch", "-q", "--depth", "1", "origin", "+refs/heads/live:refs/remotes/origin/live")
+        d = json.loads(git("show", "origin/live:skew_live.json"))
+        d.pop("logged", None)
+        return d if isinstance(d.get("days"), dict) else {"days": {}}
+    except Exception:
+        return {"days": {}}
+
+
+def skew_json(skew):
+    days = dict(sorted(skew.get("days", {}).items())[-400:])
+    return json.dumps({"updated": (skew.get("now") or {}).get("t"), "now": skew.get("now"), "days": days,
+                       "method": "scripts/skew_live.py: live Angel One bid/ask mids every 5 minutes in NSE hours"}, separators=(",", ":"))
 
 
 def load_py():

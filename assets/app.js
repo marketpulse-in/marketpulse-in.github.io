@@ -1075,22 +1075,46 @@
     pskew: { name: 'Put skew (25Δ put − ATM)', unit: ' pts', bin: 0.25, title: 'Put skew history: 25-delta put minus at-the-money' },
     atm: { name: 'ATM implied vol', unit: '%', bin: 0.5, title: 'At-the-money implied volatility, 30 days' },
   };
-  let skDone = false;
+  // history: data/skew.json (nightly, end-of-day closes) + skew_live.json on the `live` branch (scripts/skew_live.py: live
+  // Angel One quotes every 5 minutes in NSE hours, one value per day) for the days after it; the 30-second ticks carry
+  // the newest live value (T.skew), which repaints the page while it is open.
+  let skDone = false, skBase = null, skLive = null, skPaint = null;
+  function skMerged() {
+    const B = skBase, days = Object.assign({}, (skLive && skLive.days) || {});
+    const now = skLive && skLive.now; if (now) days[now.date] = now;
+    const last = B.date[B.date.length - 1], extra = Object.keys(days).filter((d) => d > last).sort();
+    const col = (k) => B[k].concat(extra.map((d) => (ok(days[d][k]) ? days[d][k] : null)));
+    return { date: B.date.concat(extra), rr25: col('rr25'), put25: col('put25'), call25: col('call25'), atm: col('atm'), fut: col('fut'),
+      liveFrom: extra[0] || null, liveT: now && extra.includes(now.date) ? now.t : null };
+  }
+  document.addEventListener('mp:tick', (ev) => {
+    const v = (ev.detail || {}).skew; if (!v || !v.date || (skLive && skLive.now && skLive.now.t === v.t)) return;
+    skLive = skLive || { days: {} }; skLive.days = skLive.days || {}; skLive.now = v; skLive.days[v.date] = v;
+    if (skPaint && location.hash.split(/[/?]/)[0] === '#skew' && !document.hidden) skPaint();
+  });
   async function renderSkew() {
     if (skDone) return; skDone = true;
-    let K;
-    try { K = await getJSON('skew', (D.meta && D.meta.generated) || Date.now()); } catch (e) { errMsg($('#sk-chart'), 'Skew data could not be loaded.'); return; }
-    const X = K.date.map(parseDay), n = X.length;
-    const S = { rr25: K.rr25, atm: K.atm, pskew: K.put25.map((p, i) => (ok(p) && ok(K.atm[i]) ? +(p - K.atm[i]).toFixed(2) : null)) };
+    try { skBase = await getJSON('skew', (D.meta && D.meta.generated) || Date.now()); } catch (e) { errMsg($('#sk-chart'), 'Skew data could not be loaded.'); return; }
+    try {
+      const r = await fetch(`${LIVE_RAW}skew_live.json?t=${Math.floor(Date.now() / 300000)}`, { cache: 'no-store' });
+      if (r.ok) { const j = await r.json(); const now = skLive && skLive.now; skLive = j; if (now && (!j.now || now.t > j.now.t)) { skLive.now = now; skLive.days[now.date] = now; } }
+    } catch (e) { /* history only */ }
+    let K, X, n, S, L, yr, i1y;
+    const build = () => {
+      K = skMerged(); X = K.date.map(parseDay); n = X.length;
+      S = { rr25: K.rr25, atm: K.atm, pskew: K.put25.map((p, i) => (ok(p) && ok(K.atm[i]) ? +(p - K.atm[i]).toFixed(2) : null)) };
+      L = n - 1; yr = d3.utcYear.offset(X[L], -1); i1y = d3.bisectLeft(X.map(Number), +yr);
+    };
+    build();
     const f2 = (v, u) => (ok(v) ? (v >= 0 || u === '%' ? '' : '−') + Math.abs(v).toFixed(2) + u : '—');
     const pctl = (arr, v) => { const a = arr.filter(ok); return a.length ? Math.round((100 * a.filter((x) => x < v).length) / a.length) : null; };
-    const L = n - 1, yr = d3.utcYear.offset(X[L], -1), i1y = d3.bisectLeft(X.map(Number), +yr);
-    kpis($('#sk-kpis'), [
-      { k: `Skew, ${F.dayShort(K.date[L])}`, v: f2(K.rr25[L], ' pts'), cls: K.rr25[L] > d3.median(K.rr25.filter(ok)) ? 'down' : 'up', s: `higher than ${pctl(K.rr25, K.rr25[L])}% of days since ${K.date[0].slice(0, 4)}` },
+    const paintK = () => kpis($('#sk-kpis'), [
+      { k: `Skew, ${F.dayShort(K.date[L])}${K.liveT ? ', live ' + K.liveT.slice(11, 16) + ' IST' : ''}`, v: f2(K.rr25[L], ' pts'), cls: K.rr25[L] > d3.median(K.rr25.filter(ok)) ? 'down' : 'up', s: `higher than ${pctl(K.rr25, K.rr25[L])}% of days since ${K.date[0].slice(0, 4)}` },
       { k: 'ATM implied vol, 30 days', v: f2(K.atm[L], '%'), s: `1-year range ${d3.min(K.atm.slice(i1y).filter(ok)).toFixed(1)}–${d3.max(K.atm.slice(i1y).filter(ok)).toFixed(1)}%` },
       { k: '25-delta put vol', v: f2(K.put25[L], '%'), s: 'cost of downside protection' },
       { k: '25-delta call vol', v: f2(K.call25[L], '%'), s: 'cost of upside calls' },
     ]);
+    paintK();
     const metric = seg('sk-metric', () => draw());
     let custom = null;      // {from, to} when the date inputs are used
     const range = seg('sk-range', () => { custom = null; draw(); });
@@ -1161,7 +1185,10 @@
       [$('#sk-chart'), $('#sk-nifty'), $('#sk-dist')].forEach(redraw);
     }
     draw();
-    $('#sk-foot').textContent = `How it’s calculated: from NSE’s end-of-day F&O bhavcopy, the closing price of every out-of-the-money Nifty option that traded that day is turned into an implied volatility (Black-76, using the futures price of the same expiry as the forward and a 6.5% rate). The 25-delta put, 25-delta call and at-the-money volatilities are read off each monthly expiry’s curve and interpolated to a constant 30 days. Mode is the middle of the most common band (the purple bar): bands are ${SK_M.rr25.bin} points for skew and ${SK_M.atm.bin} points for implied vol, doubled when there are more than 400 data points. Data from ${F.day(K.date[0])}; NSE’s archive does not serve files before 2016 to automated downloads. Weekly and monthly views are averages.`;
+    skPaint = () => { build(); paintK(); fromI.max = toI.max = K.date[L]; if (!custom) draw(); foot(); };
+    const foot = () => { $('#sk-foot').textContent = `How it’s calculated: from NSE’s end-of-day F&O bhavcopy, the closing price of every out-of-the-money Nifty option that traded that day is turned into an implied volatility (Black-76, using the futures price of the same expiry as the forward and a 6.5% rate). The 25-delta put, 25-delta call and at-the-money volatilities are read off each monthly expiry’s curve and interpolated to a constant 30 days. Mode is the middle of the most common band (the purple bar): bands are ${SK_M.rr25.bin} points for skew and ${SK_M.atm.bin} points for implied vol, doubled when there are more than 400 data points. Data from ${F.day(K.date[0])}; NSE’s archive does not serve files before 2016 to automated downloads. Weekly and monthly views are averages.`
+      + (K.liveFrom ? ` From ${F.day(K.liveFrom)} the values come from live Angel One quotes (bid/ask midpoints of the same options, same method), recalculated every 5 minutes in market hours; each day keeps its last value.` : ''); };
+    foot();
   }
 
   // ---------------------------------------------------------------- Cash market volumes
