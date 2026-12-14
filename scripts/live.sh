@@ -9,10 +9,10 @@ git config user.name "marketpulse live"; git config user.email "routine@users.no
 START=$(date +%s)
 
 push_live() {
-  timeout 300 python3 -I scripts/live.py /tmp/live.json || return 1
-  # Nifty ATM straddle (Angel One; skipped without its secrets). Carries today's series forward from the published live.json.
   git fetch -q --depth 1 origin live 2>/dev/null
   git show origin/live:live.json > /tmp/prev_live.json 2>/dev/null || echo '{}' > /tmp/prev_live.json
+  timeout 300 python3 -I scripts/live.py /tmp/live.json /tmp/prev_live.json || return 1
+  # Nifty ATM straddle (Angel One; skipped without its secrets). Carries today's series forward from the published live.json.
   git show origin/live:straddle_series.json > /tmp/prev_series.json 2>/dev/null || echo '{}' > /tmp/prev_series.json
   rm -f /tmp/straddle_series.json
   { git fetch -q --depth 1 origin straddle-hist 2>/dev/null && git show origin/straddle-hist:hist.json; } > /tmp/hist.json 2>/dev/null || echo '{}' > /tmp/hist.json

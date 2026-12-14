@@ -76,6 +76,68 @@ def nse_wrap():
         return None
 
 
+# NSE live index names -> the names the Overview uses (data/market.json); week to date is measured from the close
+# before the first session of the week seen by this job (kept in live.json under sectors_week.base).
+SECTORS = {"NIFTY IT": "Nifty IT", "NIFTY CONSR DURBL": "Nifty Consumer Durables", "NIFTY IND DIGITAL": "Nifty India Digital",
+    "NIFTY CHEMICALS": "Nifty Chemicals", "NIFTY EV": "Nifty EV & New Age Automotive", "NIFTY METAL": "Nifty Metal",
+    "NIFTY AUTO": "Nifty Auto", "NIFTY PHARMA": "Nifty Pharma", "NIFTY INDIA MFG": "Nifty India Manufacturing",
+    "NIFTY HEALTHCARE": "Nifty Healthcare Index", "NIFTY COMMODITIES": "Nifty Commodities", "NIFTY IND DEFENCE": "Nifty India Defence",
+    "NIFTY CONSUMPTION": "Nifty India Consumption", "NIFTY FMCG": "Nifty FMCG", "NIFTY CEMENT": "Nifty Cement",
+    "NIFTY OIL AND GAS": "Nifty Oil & Gas", "NIFTY MNC": "Nifty MNC", "NIFTY PSU BANK": "Nifty PSU Bank", "NIFTY PSE": "Nifty PSE",
+    "NIFTY ENERGY": "Nifty Energy", "NIFTY INFRA": "Nifty Infrastructure", "NIFTY FIN SERVICE": "Nifty Financial Services",
+    "NIFTY BANK": "Nifty Bank", "NIFTY CPSE": "Nifty CPSE", "NIFTY RAILWAYSPSU": "Nifty India Railways PSU",
+    "NIFTY IND TOURISM": "Nifty India Tourism", "NIFTY IPO": "Nifty IPO", "NIFTY REALTY": "Nifty Realty",
+    "NIFTY PVT BANK": "Nifty Private Bank", "NIFTY CAPITAL MKT": "Nifty Capital Markets", "NIFTY MEDIA": "Nifty Media",
+    "NIFTY INSURANCE": "Nifty Insurance", "NIFTY HOSPITALS": "Nifty Hospitals", "NIFTY CAPITAL GOODS": "Nifty Capital Goods",
+    "NIFTY POWER": "Nifty Power", "NIFTY TELECOM": "Nifty Telecommunications"}
+
+
+def nse_indices():
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                       "params": {"name": "cm_get_live_indices", "arguments": {"group": "", "nameFilter": ""}}}).encode()
+    hdr = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", **UA}
+    for t in range(3):
+        try:
+            txt = urllib.request.urlopen(urllib.request.Request("https://mcp.nseindia.in/cmmkt/mcp", body, hdr), timeout=30).read().decode()
+            d = json.loads(json.loads(txt[txt.find("{"):])["result"]["content"][0]["text"])
+            rows = [r for g in (d.get("indices") or {}).values() for r in g]
+            if rows:
+                return d.get("nseTimestamp"), rows
+        except Exception:
+            time.sleep(3 * (t + 1))
+    return None, []
+
+
+def sectors_week(prev_file):
+    ts, rows = nse_indices()
+    if not ts:
+        return None
+    try:
+        session = dt.datetime.strptime(ts[:11], "%d-%b-%Y").date()
+    except ValueError:
+        return None
+    monday = (session - dt.timedelta(days=session.weekday())).isoformat()
+    try:
+        prev = (json.load(open(prev_file)) or {}).get("sectors_week") or {}
+    except Exception:
+        prev = {}
+    same = prev.get("week_start") == monday and prev.get("base")
+    base = dict(prev["base"]) if same else {}
+    base_from = prev.get("base_from") if same else session.isoformat()
+    items = []
+    for r in rows:
+        name = SECTORS.get(r.get("indexName"))
+        if not name or not r.get("last"):
+            continue
+        if name not in base and r.get("previousClose") and (not same or base_from == session.isoformat()):
+            base[name] = r["previousClose"]
+        b = base.get(name)
+        items.append(dict(name=name, close=r["last"], day_pct=r.get("percChange"),
+                          week_pct=round((r["last"] / b - 1) * 100, 2) if b else None))
+    items.sort(key=lambda x: -(x["week_pct"] if x["week_pct"] is not None else -1e9))
+    return dict(nse_time=ts, session=session.isoformat(), week_start=monday, base_from=base_from, base=base, items=items)
+
+
 def main():
     now = dt.datetime.now(IST)
     n50 = nifty50()
@@ -104,10 +166,16 @@ def main():
                last_trade=last_trade.isoformat(timespec="minutes") if last_trade else None,
                source="Yahoo Finance (a few minutes delayed)" + ("; NSE live feed" if wrap else ""),
                indices=indices, nifty50=stocks, nse_wrap=wrap)
+    try:
+        sw = sectors_week(sys.argv[2] if len(sys.argv) > 2 else "")
+    except Exception as e:
+        print("WARN sectors_week", e); sw = None
+    if sw:
+        out["sectors_week"] = sw
     with open(OUT, "w") as f:
         json.dump(out, f, ensure_ascii=False, separators=(",", ":"))
     up = sum(1 for s in stocks if (s["chg_pct"] or 0) > 0)
-    print(f"OK live {out['updated']} open={open_now} indices={len(indices)} stocks={len(stocks)} up={up} nse_wrap={'yes' if wrap else 'no'}")
+    print(f"OK live {out['updated']} open={open_now} indices={len(indices)} stocks={len(stocks)} up={up} nse_wrap={'yes' if wrap else 'no'} sectors={len(out.get('sectors_week', {}).get('items', []))}")
 
 
 main()

@@ -317,7 +317,11 @@
     const add = (t) => sum.append(t); const strong = (t, cls) => { const s = el('strong', cls || '', t); sum.append(s); };
     if (sc && mc) { add('Midcaps '); strong(F.pct(mc.week_pct), signCls(mc.week_pct)); add(' and smallcaps '); strong(F.pct(sc.week_pct), signCls(sc.week_pct)); add(`, against ${F.pct(n50.week_pct)} for the Nifty 50. `); }
     if (ok(M.indices_up)) { strong(`${M.indices_up} of ${M.indices_total}`); add(' NSE indices are up for the week. '); }
-    const secs = (M.sectors || []).filter((s) => ok(s.week_pct));
+    // sectors: live NSE values from the live job (live.json sectors_week) when they are newer than the nightly snapshot
+    const SW = (D.live || {}).sectors_week, liveSec = !!(SW && (SW.items || []).length && (!wk.end || SW.session > wk.end));
+    const val = new Map((M.sectors || []).map((s) => [s.name, s]));
+    const secs = liveSec ? SW.items.filter((s) => ok(s.week_pct)).map((s) => ({ ...s, pe: (val.get(s.name) || {}).pe, pb: (val.get(s.name) || {}).pb }))
+      : (M.sectors || []).filter((s) => ok(s.week_pct));
     if (secs.length) { const b = secs[0], w = secs[secs.length - 1]; add('Best sector: '); strong(`${b.name.replace(/^Nifty /, '')} ${F.pct(b.week_pct)}`, 'up'); add('; weakest: '); strong(`${w.name.replace(/^Nifty /, '')} ${F.pct(w.week_pct)}`, 'down'); add('.'); }
 
     // pulse line: Nifty 50, last 6 months
@@ -392,13 +396,15 @@
 
     // sector heatmap
     const heat = $('#ov-heat'); heat.replaceChildren();
-    $('#ov-sector-note').textContent = `${secs.length} sectoral and thematic indices, week to date`;
+    $('#ov-sector-note').textContent = liveSec
+      ? `${secs.length} sectoral and thematic indices, week to date${SW.base_from > SW.week_start ? ' (from ' + F.dayShort(SW.base_from) + ')' : ''} · live from NSE, ${String(SW.nse_time || '').slice(12, 17)} IST, ${F.dayShort(SW.session)}`
+      : `${secs.length} sectoral and thematic indices, week to date · ${F.dayShort(wk.start)} – ${F.day(wk.end)}`;
     const lim = Math.max(2, d3.max(secs, (s) => Math.abs(s.week_pct)) || 2);
     secs.forEach((s) => {
       const t = el('div'); const k = Math.min(1, Math.abs(s.week_pct) / lim);
       t.style.background = `color-mix(in srgb, ${s.week_pct >= 0 ? 'var(--up)' : 'var(--down)'} ${Math.round(8 + 52 * k)}%, var(--surface))`;
       t.append(el('span', 'hn', s.name.replace(/^Nifty /i, '')), el('span', 'hv', F.pct(s.week_pct)));
-      t.addEventListener('pointermove', (ev) => tipShow(ev, s.name, [['Close', F.inr(s.close)], ['Week', F.pct(s.week_pct, 2)], ['P/E', F.plain(s.pe, 1)], ['P/B', F.plain(s.pb, 2)]]));
+      t.addEventListener('pointermove', (ev) => tipShow(ev, s.name, [[liveSec ? 'Now' : 'Close', F.inr(s.close)], ['Week', F.pct(s.week_pct, 2)]].concat(liveSec ? [['Today', F.pct(s.day_pct, 2)]] : []).concat([['P/E', F.plain(s.pe, 1)], ['P/B', F.plain(s.pb, 2)]])));
       t.addEventListener('pointerleave', tipHide);
       heat.append(t);
     });
@@ -1572,6 +1578,7 @@
       }
       D.live = L; if (lastTick && lastTick.updated > L.updated) applyTick(lastTick);
       try { renderLive(); } catch (e) { console.error('renderLive', e); }
+      if (L.sectors_week && D.market) { try { renderOverview(); } catch (e) { console.error('renderOverview', e); } }
       document.dispatchEvent(new CustomEvent('mp:live', { detail: L }));   // for design add-ons (ticker etc.)
     }
     else if (!L && !D.live) { try { renderLive(); } catch (e) { /* nothing */ } }
