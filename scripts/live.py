@@ -5,7 +5,7 @@ Usage: live.py OUT_FILE
 Sources: Yahoo Finance chart API (index levels, 5-minute bars, Nifty 50 stocks; a few minutes delayed),
 NSE archives (Nifty 50 constituent list), NSE live MCP market wrap (breadth, movers) when its feed is up.
 """
-import concurrent.futures as cf, csv, datetime as dt, io, json, sys, time, urllib.parse, urllib.request
+import concurrent.futures as cf, csv, datetime as dt, io, json, os, sys, time, urllib.parse, urllib.request
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "live.json"
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
@@ -113,6 +113,37 @@ def nse_indices():
     return None, []
 
 
+def mcp_call(name, args, timeout=30):
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}}).encode()
+    hdr = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", **UA}
+    txt = urllib.request.urlopen(urllib.request.Request("https://mcp.nseindia.in/cmmkt/mcp", body, hdr), timeout=timeout).read().decode()
+    return json.loads(json.loads(txt[txt.find("{"):])["result"]["content"][0]["text"])
+
+
+def equity_quotes(want):
+    """Live NSE quotes (cm_get_equity_stocks, 500 per call, by symbol prefix) for the symbols in `want`: {sym: (ltp, prev close)}."""
+    out, todo = {}, sorted({s[0] for s in want})
+    while todo:
+        pre = todo.pop(0)
+        try:
+            d = mcp_call("cm_get_equity_stocks", {"limit": 500, "symbolFilter": pre})
+        except Exception:
+            continue
+        rows = d.get("stocks") or []
+        if len(rows) >= 500 and len(pre) < 3:          # more than one page: split the prefix
+            todo += sorted({s[:len(pre) + 1] for s in want if s.startswith(pre) and len(s) > len(pre)})
+            if pre in want:
+                todo.append(pre + " ")                  # never matches; the exact symbol is picked up below if listed
+        for r in rows:
+            s = r.get("symbol")
+            if s in want and r.get("series") in ("EQ", "BE") and r.get("lastTradedPrice"):
+                out[s] = (r["lastTradedPrice"], r.get("preClosePrice"))
+    return out
+
+
+MCAP_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mcap2000.json")
+
+
 def sectors_week(prev_file, wrap=None):
     ts, rows = nse_indices()
     if not ts:
@@ -157,7 +188,27 @@ def sectors_week(prev_file, wrap=None):
     if wd and wd >= monday and st.get("advanced") is not None:
         breadth[wd] = dict(adv=st["advanced"], dec=st.get("declined"), unch=st.get("unchanged"), n=st.get("count"),
                            final=bool((wrap or {}).get("final")))
-    return dict(breadth=breadth, nse_time=ts, session=session.isoformat(), week_start=monday, base_from=base_from, base_all=base, items=items,
+    # biggest movers this week: stocks of ₹2,000 cr and up (AMFI average market cap list), from the close before the week
+    movers = None
+    try:
+        cap = json.load(open(MCAP_FILE))
+        sb = {k: v for k, v in (prev.get("stock_base") or {}).items()} if same else {}
+        q = equity_quotes(set(cap["stocks"]))
+        rows = []
+        for s, (ltp, pc) in q.items():
+            if s not in sb and pc and (not same or base_from == session.isoformat()):
+                sb[s] = pc
+            if sb.get(s):
+                nm, mc = cap["stocks"][s]
+                rows.append(dict(symbol=s, name=nm, week_pct=round((ltp / sb[s] - 1) * 100, 2), close=ltp, mcap_cr=mc))
+        if len(rows) >= 200:
+            rows.sort(key=lambda r: -r["week_pct"])
+            movers = dict(universe=len(rows), up=sum(r["week_pct"] > 0 for r in rows), down=sum(r["week_pct"] < 0 for r in rows),
+                          gainers=rows[:12], losers=rows[::-1][:12], source=cap.get("source"))
+        stock_base = sb
+    except Exception as e:
+        print("WARN movers", type(e).__name__, str(e)[:120]); stock_base = prev.get("stock_base") if same else None
+    return dict(movers=movers, stock_base=stock_base, breadth=breadth, nse_time=ts, session=session.isoformat(), week_start=monday, base_from=base_from, base_all=base, items=items,
                 broad=[broad[k] for k in BROAD if k in broad], indices_up=up, indices_total=total)
 
 
