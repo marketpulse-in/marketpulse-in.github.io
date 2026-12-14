@@ -1663,6 +1663,7 @@
     ws.onmessage = (ev) => {
       if (ev.data === 'pong') return;
       let F; try { F = JSON.parse(ev.data); } catch (e) { return; }
+      if (F && F.of) { document.dispatchEvent(new CustomEvent('mp:of', { detail: F.of })); return; }   // order flow fast lane
       if (F && F.t && /^\d{4}-\d\d-\d\dT/.test(F.updated || '')) applyFast(F);
     };
     ws.onclose = () => {

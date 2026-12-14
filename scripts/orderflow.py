@@ -27,6 +27,7 @@ HOST, PATH = "smartapisocket.angelone.in", "/smart-stream"
 SYMS = [("NIFTY", "Nifty", 5.0), ("BANKNIFTY", "Bank Nifty", 10.0)]   # name in scrip master, label, footprint row size (points)
 OPEN, CLOSE = dt.time(9, 15), dt.time(15, 30)
 PUSH_EVERY = 30
+FAST_EVERY = 0.5     # large prints + last price to the live relay (FastPub), twice a second
 KEEP_SLOTS, KEEP_DAYS, RECENT_MIN = 12, 10, 12
 BIG_LOTS = 25        # a volume burst of at least this many lots is listed as a large print
 
@@ -246,6 +247,44 @@ def session_open(now):
     return now.weekday() < 5 and OPEN <= now.time() <= CLOSE
 
 
+class FastPub:
+    """Large prints + last price to the live relay (cloud/live-feed /pubws, the same Worker as feed.py) over one WebSocket,
+    as {"of": {...}}, every FAST_EVERY seconds when something changed. Off without FEED_URL / FEED_KEY; any failure only
+    stops this fast lane (the 30-second files on the `of` branch keep the page going)."""
+    def __init__(self):
+        self.url, self.key = os.environ.get("FEED_URL", "").rstrip("/"), os.environ.get("FEED_KEY", "")
+        self.ws, self.retry, self.t, self.sig, self.sent = None, 0.0, 0.0, None, 0
+
+    def send(self, books, t):
+        if not (self.url and self.key) or t - self.t < FAST_EVERY:
+            return
+        inst = [{"name": b.m["name"], "lot": b.m["lot"], "last": b.prev["ltp"] if b.prev else None, "big": b.big[-30:]} for b in books.values()]
+        sig = json.dumps([[i["last"], len(i["big"]), i["big"][-1:]] for i in inst])
+        if sig == self.sig and t - self.t < 20:
+            return
+        self.t = t
+        if self.ws is None:
+            if t < self.retry:
+                return
+            try:
+                self.ws = WS(self.url.split("://", 1)[1].split("/", 1)[0], "/pubws", {"Authorization": "Bearer " + self.key, "User-Agent": "marketpulse-feed/1"})
+                print("OK orderflow fast lane: large prints to the live relay twice a second", flush=True)
+            except Exception as e:
+                self.ws, self.retry = None, t + 60
+                print(f"WARN orderflow fast lane: {type(e).__name__}: {str(e)[:120]}", flush=True)
+                return
+        try:
+            self.ws.send(json.dumps({"of": {"t": round(t, 1), "inst": inst}}, separators=(",", ":")))
+            self.sig = sig; self.sent += 1
+        except Exception as e:
+            print(f"WARN orderflow fast lane dropped: {type(e).__name__}: {str(e)[:120]}", flush=True)
+            try:
+                self.ws.close()
+            except Exception:
+                pass
+            self.ws, self.retry = None, t + 5
+
+
 def run(end):
     prev = load_branch()
     days = prev["days"]
@@ -254,6 +293,7 @@ def run(end):
         prev["today"] = None
     books, meta, slots = {}, None, {}
     last_push = 0
+    fast = FastPub()
     while time.time() < end:
         now = dt.datetime.now(IST)
         if not session_open(now):
@@ -279,6 +319,7 @@ def run(end):
                     p = parse_snap(m[1])
                     if p and p["tok"] in books: books[p["tok"]].on(p, int(t)); n += 1
                 if t - ping > 25: ws.send("ping"); ping = t
+                fast.send(books, t)
                 if t - last_push >= PUSH_EVERY:
                     now = dt.datetime.now(IST); slot = int(t) - int(t) % 30
                     recent = {"t": int(t), "inst": [b.dump(since=int(t) - RECENT_MIN * 60) for b in books.values()]}

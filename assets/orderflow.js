@@ -223,7 +223,8 @@
     ], { sort: { key: 't', dir: -1 }, empty: 'No large prints yet.', limit: () => 15 });
     const lot = I.lot || 1;
     bigT.set((I.big || []).map(([t, px, q, side]) => ({ t, px, side, lots: q / lot, cr: px * q / 1e7 })));
-    $('#of-big-note').textContent = `Volume bursts of 25 lots or more between two feed updates (${F.int(25 * lot)} units). Newest first, last 15.`;
+    $('#of-big-note').textContent = `Volume bursts of 25 lots or more between two feed updates (${F.int(25 * lot)} units). Newest first, last 15.`
+      + (ofFast() ? ' Streaming live, twice a second.' : '');
   }
 
   // ---------------------------------------------------------------- load + live
@@ -264,6 +265,24 @@
       if (await poll()) paint();
     }, 30000);
   }
+  // fast lane: large prints twice a second from the live relay (scripts/orderflow.py FastPub, via app.js feedOpen)
+  let ofAt = 0, ofPaint = 0;
+  document.addEventListener('mp:of', (ev) => {
+    const o = ev.detail || {};
+    if (!st.doc || st.day !== st.today) return;
+    let added = false;
+    (o.inst || []).forEach((r) => {
+      const I = st.doc.inst.find((x) => x.name === r.name); if (!I) return;
+      I.big = I.big || [];
+      const seen = new Set(I.big.map((x) => x.join()));
+      (r.big || []).forEach((x) => { if (!seen.has(x.join())) { I.big.push(x); added = true; } });
+    });
+    const was = ofFast(); ofAt = Date.now();
+    if (location.hash.split(/[/?]/)[0] !== '#orderflow' || document.hidden || Date.now() - ofPaint < 400) return;
+    const I = inst(); if (!I || !(added || !was)) return;
+    ofPaint = Date.now(); bigTable(I);
+  });
+  function ofFast() { return Date.now() - ofAt < 15000; }
   const check = () => { if (location.hash.split(/[/?]/)[0] === '#orderflow') start(); };
   addEventListener('hashchange', check);
   document.addEventListener('mp:ready', check);
