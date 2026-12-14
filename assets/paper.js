@@ -104,8 +104,17 @@
     if (B.rs && B.rs.cmp && !(CMP && CMP.n)) CMP = B.rs.cmp;
     show();
   }
+  // The Rust engine went live on 12 Dec 2026; for like-for-like totals its view also counts the Python book's trades
+  // closed before that (same rules), labelled as such.
+  const RS_FROM = '2026-12-12';
+  let rsHist = 0;
   function show() {
-    P = B[eng];
+    P = B[eng]; rsHist = 0;
+    if (eng === 'rs' && P && B.py) {
+      const have = new Set((P.trades || []).map((t) => t.id));
+      const hist = (B.py.trades || []).filter((t) => istDay(t.closed) < RS_FROM && !have.has(t.id));
+      if (hist.length) { rsHist = hist.length; P = { ...P, trades: hist.concat(P.trades || []) }; }
+    }
     paintCmp();
     if (!P) {
       $('#pt-updated').textContent = eng === 'rs' ? 'The Rust engine starts with the next market session; its book will appear here.'
@@ -154,7 +163,7 @@
   });
   function showUpdated() {
     const L = (P.rules && Object.keys(P.rules).length ? P.rules : (B.py || {}).rules) || {};
-    $('#pt-updated').textContent = `${ENG[eng]} engine · updated ${when(P.updated)} IST · ${Date.now() - fastAt < 15000 ? 'P&L streaming live (twice a second)' : 'P&L refreshes every 30 seconds in market hours'} · lots: ` + Object.entries(L.lots || {}).map(([u, q]) => `${U[u] || u} ${F.int(q)}`).join(', ');
+    $('#pt-updated').textContent = `${ENG[eng]} engine${rsHist ? ` (with ${rsHist} trades from before ${F.dayShort(RS_FROM)}, when only the Python engine ran)` : ''} · updated ${when(P.updated)} IST · ${Date.now() - fastAt < 15000 ? 'P&L streaming live (twice a second)' : 'P&L refreshes every 30 seconds in market hours'} · lots: ` + Object.entries(L.lots || {}).map(([u, q]) => `${U[u] || u} ${F.int(q)}`).join(', ');
   }
 
   // Python vs Rust: decision time per update and whether the two books agree
