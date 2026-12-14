@@ -305,21 +305,26 @@
     const M = D.market;
     if (!M) { errMsg($('#ov-summary'), 'Market data is not available right now.'); return; }
     const wk = M.week || {};
-    const n50 = (M.broad || []).find((r) => r.name === 'Nifty 50') || {};
-    $('#ov-week').textContent = `Week to date · ${F.dayShort(wk.start)} – ${F.day(wk.end)} · ${(wk.trading_days || []).length} session${(wk.trading_days || []).length === 1 ? '' : 's'}`;
+    // week to date from the live job (live.json sectors_week: NSE live index values) when newer than the nightly snapshot
+    const SW = (D.live || {}).sectors_week, liveSec = !!(SW && (SW.items || []).length && (!wk.end || SW.session > wk.end));
+    const liveBroad = liveSec && (SW.broad || []).length > 0;
+    const val = new Map((M.sectors || []).map((s) => [s.name, s])), valB = new Map((M.broad || []).map((s) => [s.name, s]));
+    const broad = liveBroad ? SW.broad.map((r) => ({ ...r, pe: (valB.get(r.name) || {}).pe, pb: (valB.get(r.name) || {}).pb })) : (M.broad || []);
+    const n50 = broad.find((r) => r.name === 'Nifty 50') || {};
+    $('#ov-week').textContent = liveBroad
+      ? `Week to date · ${F.dayShort(SW.week_start)} – ${F.day(SW.session)} · live from NSE, ${String(SW.nse_time || '').slice(12, 17)} IST`
+      : `Week to date · ${F.dayShort(wk.start)} – ${F.day(wk.end)} · ${(wk.trading_days || []).length} session${(wk.trading_days || []).length === 1 ? '' : 's'}`;
     $('#ov-nifty').textContent = F.inr(n50.close);
     const chg = $('#ov-nifty-chg'); chg.textContent = F.pct(n50.week_pct, 2); chg.className = 'chg ' + signCls(n50.week_pct);
 
     // summary sentence built from the numbers
     const sum = $('#ov-summary'); sum.replaceChildren();
-    const find = (n) => (M.broad || []).find((r) => r.name === n);
+    const find = (n) => broad.find((r) => r.name === n);
     const sc = find('Nifty Smallcap 250') || find('Smallcap 250'), mc = find('Nifty Midcap 150') || find('Midcap 150');
     const add = (t) => sum.append(t); const strong = (t, cls) => { const s = el('strong', cls || '', t); sum.append(s); };
     if (sc && mc) { add('Midcaps '); strong(F.pct(mc.week_pct), signCls(mc.week_pct)); add(' and smallcaps '); strong(F.pct(sc.week_pct), signCls(sc.week_pct)); add(`, against ${F.pct(n50.week_pct)} for the Nifty 50. `); }
-    if (ok(M.indices_up)) { strong(`${M.indices_up} of ${M.indices_total}`); add(' NSE indices are up for the week. '); }
-    // sectors: live NSE values from the live job (live.json sectors_week) when they are newer than the nightly snapshot
-    const SW = (D.live || {}).sectors_week, liveSec = !!(SW && (SW.items || []).length && (!wk.end || SW.session > wk.end));
-    const val = new Map((M.sectors || []).map((s) => [s.name, s]));
+    const upN = liveBroad && ok(SW.indices_up) ? SW.indices_up : M.indices_up, totN = liveBroad && ok(SW.indices_up) ? SW.indices_total : M.indices_total;
+    if (ok(upN)) { strong(`${upN} of ${totN}`); add(' NSE indices are up for the week. '); }
     const secs = liveSec ? SW.items.filter((s) => ok(s.week_pct)).map((s) => ({ ...s, pe: (val.get(s.name) || {}).pe, pb: (val.get(s.name) || {}).pb }))
       : (M.sectors || []).filter((s) => ok(s.week_pct));
     if (secs.length) { const b = secs[0], w = secs[secs.length - 1]; add('Best sector: '); strong(`${b.name.replace(/^Nifty /, '')} ${F.pct(b.week_pct)}`, 'up'); add('; weakest: '); strong(`${w.name.replace(/^Nifty /, '')} ${F.pct(w.week_pct)}`, 'down'); add('.'); }
@@ -373,11 +378,11 @@
     // broad table
     makeTable($('#ov-broad'), [
       { key: 'name', label: 'Index' },
-      { key: 'close', label: 'Close', num: true, fmt: (v) => F.inr(v) },
+      { key: 'close', label: liveBroad ? 'Now' : 'Close', num: true, fmt: (v) => F.inr(v) },
       { key: 'week_pct', label: 'Week', num: true, fmt: (v) => signed(v) },
       { key: 'pe', label: 'P/E', num: true, fmt: (v) => F.plain(v, 1) },
       { key: 'pb', label: 'P/B', num: true, fmt: (v) => F.plain(v, 2) },
-    ]).set(M.broad || []);
+    ]).set(broad);
 
     // valuation gauges
     const gz = $('#ov-gauges'); gz.replaceChildren();

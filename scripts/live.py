@@ -92,6 +92,11 @@ SECTORS = {"NIFTY IT": "Nifty IT", "NIFTY CONSR DURBL": "Nifty Consumer Durables
     "NIFTY POWER": "Nifty Power", "NIFTY TELECOM": "Nifty Telecommunications"}
 
 
+BROAD = {"NIFTY 50": "Nifty 50", "NIFTY NEXT 50": "Nifty Next 50", "NIFTY 500": "Nifty 500", "NIFTY MIDCAP 150": "Nifty Midcap 150",
+         "NIFTY SMLCAP 250": "Nifty Smallcap 250", "NIFTY MICROCAP250": "Nifty Microcap 250", "NIFTY BANK": "Nifty Bank",
+         "INDIA VIX": "India VIX"}
+
+
 def nse_indices():
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                        "params": {"name": "cm_get_live_indices", "arguments": {"group": "", "nameFilter": ""}}}).encode()
@@ -100,7 +105,7 @@ def nse_indices():
         try:
             txt = urllib.request.urlopen(urllib.request.Request("https://mcp.nseindia.in/cmmkt/mcp", body, hdr), timeout=30).read().decode()
             d = json.loads(json.loads(txt[txt.find("{"):])["result"]["content"][0]["text"])
-            rows = [r for g in (d.get("indices") or {}).values() for r in g]
+            rows = [dict(r, group=g) for g, rs in (d.get("indices") or {}).items() for r in rs]
             if rows:
                 return d.get("nseTimestamp"), rows
         except Exception:
@@ -121,21 +126,29 @@ def sectors_week(prev_file):
         prev = (json.load(open(prev_file)) or {}).get("sectors_week") or {}
     except Exception:
         prev = {}
-    same = prev.get("week_start") == monday and prev.get("base")
-    base = dict(prev["base"]) if same else {}
+    # base: NSE index name -> the close before the week's first session (every index, for the up/down count)
+    same = prev.get("week_start") == monday and prev.get("base_all")
+    base = dict(prev["base_all"]) if same else {}
     base_from = prev.get("base_from") if same else session.isoformat()
-    items = []
+    items, broad, up, total = [], {}, 0, 0
     for r in rows:
-        name = SECTORS.get(r.get("indexName"))
-        if not name or not r.get("last"):
+        nm = r.get("indexName")
+        if not nm or not r.get("last"):
             continue
-        if name not in base and r.get("previousClose") and (not same or base_from == session.isoformat()):
-            base[name] = r["previousClose"]
-        b = base.get(name)
-        items.append(dict(name=name, close=r["last"], day_pct=r.get("percChange"),
-                          week_pct=round((r["last"] / b - 1) * 100, 2) if b else None))
+        if nm not in base and r.get("previousClose") and (not same or base_from == session.isoformat()):
+            base[nm] = r["previousClose"]
+        b = base.get(nm)
+        w = round((r["last"] / b - 1) * 100, 2) if b else None
+        if w is not None and r.get("group") != "fixed_income" and nm != "INDIA VIX":
+            total += 1; up += w > 0
+        row = dict(close=r["last"], day_pct=r.get("percChange"), week_pct=w)
+        if nm in SECTORS:
+            items.append(dict(name=SECTORS[nm], **row))
+        if nm in BROAD:
+            broad[nm] = dict(name=BROAD[nm], **row)
     items.sort(key=lambda x: -(x["week_pct"] if x["week_pct"] is not None else -1e9))
-    return dict(nse_time=ts, session=session.isoformat(), week_start=monday, base_from=base_from, base=base, items=items)
+    return dict(nse_time=ts, session=session.isoformat(), week_start=monday, base_from=base_from, base_all=base, items=items,
+                broad=[broad[k] for k in BROAD if k in broad], indices_up=up, indices_total=total)
 
 
 def main():
