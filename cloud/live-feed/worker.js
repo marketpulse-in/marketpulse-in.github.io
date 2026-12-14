@@ -17,7 +17,6 @@ export class Feed {
     if (path === '/pub') {
       const body = await req.text();
       this.last = body;
-      let n = 0;
       const n = this.fan(body);
       return new Response(JSON.stringify({ ok: true, viewers: n }), { headers: CORS });
     }

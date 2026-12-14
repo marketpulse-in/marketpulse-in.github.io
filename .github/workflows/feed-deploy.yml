@@ -26,6 +26,7 @@ jobs:
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ] || [ -z "$FEED_KEY" ]; then
             echo "Cloudflare secrets not set yet; skipping"; exit 0; fi
+          set -o pipefail
           npx --yes wrangler@4.165.0 deploy | tee deploy.log
           printf '%s' "$FEED_KEY" | npx --yes wrangler@4.165.0 secret put FEED_KEY
           url=$(grep -o 'https://[a-z0-9.-]*workers\.dev' deploy.log | head -1)
