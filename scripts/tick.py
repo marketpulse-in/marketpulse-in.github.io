@@ -75,12 +75,9 @@ def main():
     ticks = []          # recent ticks (dicts), newest last
     base_sig = None
     fails = 0
-    try:   # paper-trading state carried over from the previous run
-        subprocess.run(["git", "fetch", "-q", "--depth", "1", "origin", "paper"], capture_output=True, timeout=60)
-        paper = PT.Paper(json.loads(git("show", "origin/paper:paper.json")))
-    except Exception:
-        paper = PT.Paper({})
+    paper = load_py()   # paper-trading state carried over from the previous run
     paper_push = rs_push = 0.0
+    mfail = {}          # position id -> failed margin lookups this run
     rs_book = load_rs(paper)
     rust = RS.Rust(rs_book, binpath=RS.BIN if rs_book is not None else "")
     feed = FD.Feed(END)
@@ -116,6 +113,10 @@ def main():
                 except Exception as e:
                     print(f"WARN paper: {type(e).__name__}: {str(e)[:160]}", flush=True)
                 rust.step(key, jwt, now, {"NSE": nse, "MCX": mcx}, pyms)   # same rules in Rust, on the same quotes
+                try:
+                    margins(key, jwt, paper, rust, now, mfail)
+                except Exception as e:
+                    print(f"WARN margins: {type(e).__name__}: {str(e)[:160]}", flush=True)
                 if tick and rust.ok:
                     v = rust.view(now)
                     if v is not None:
@@ -163,6 +164,56 @@ def main():
         s = rust.dump()
         if s:
             push({"paper_rs.json": s}, f"paper-rs: {dt.datetime.now(IST):%Y-%m-%d %H:%M:%S} IST", branch="paper-rs")
+
+
+def load_py():
+    """The Python engine's book from the `paper` branch, read with retries. A brand-new book only when the branch does not
+    exist; when it exists but cannot be read, the engine stays off for this run, so a bad read never wipes the book."""
+    err = None
+    for i in range(5):
+        try:
+            heads = subprocess.run(["git", "ls-remote", "--heads", "origin", "paper"], capture_output=True, text=True, timeout=60)
+            if heads.returncode == 0 and not heads.stdout.strip():
+                print("OK paper: no book yet, starting a new one", flush=True)
+                return PT.Paper({})
+            subprocess.run(["git", "fetch", "-q", "--depth", "1", "origin", "+refs/heads/paper:refs/remotes/origin/paper"],
+                           capture_output=True, timeout=90, check=True)
+            st = json.loads(git("show", "origin/paper:paper.json"))
+            print(f"OK paper: book loaded ({len(st.get('open') or [])} open, {len(st.get('trades') or [])} closed)", flush=True)
+            return PT.Paper(st)
+        except Exception as e:
+            err = e
+            print(f"WARN paper: book read attempt {i + 1} failed ({type(e).__name__}: {str(e)[:160]})", flush=True)
+            time.sleep(10)
+    print(f"WARN paper: book could not be read ({type(err).__name__}); Python engine off this run, book left untouched", flush=True)
+    return PT.Paper({}, off=True)
+
+
+def margins(key, jwt, paper, rust, now, fail, per_tick=6):
+    """Margin required for each new position, once (Angel One margin calculator), for both books: st["margins"] (Python)
+    and st["margins_rs"] (Rust), keyed by position id. A few lookups per tick; a lookup that keeps failing is dropped."""
+    if paper.off:
+        return
+    books = [("margins", paper.st.get("open") or [])]
+    if rust.ok:
+        v = rust.view(now)
+        if v is not None:
+            books.append(("margins_rs", v.get("open") or []))
+    done = 0
+    for name, opn in books:
+        m = paper.st.setdefault(name, {})
+        for p in opn:
+            pid = p.get("id")
+            if not pid or pid in m or fail.get((name, pid), 0) >= 3 or done >= per_tick:
+                continue
+            done += 1
+            v = PT.margin(key, jwt, p["legs"], PT.LOT_MULT.get(p["u"], 1))
+            if v:
+                m[pid] = v
+                paper.dirty = True
+                print(f"OK margin {name} {pid}: {v}", flush=True)
+            else:
+                fail[(name, pid)] = fail.get((name, pid), 0) + 1
 
 
 def load_rs(paper):

@@ -1,0 +1,64 @@
+# Paper-trading checks. On every push that touches the engines: build the Rust port and run the parity test (both engines
+# on the same simulated market; fails if their books differ). Manual run with "margin probe": look up the margin of every
+# open position in both books from Angel One's margin calculator and print it (nothing is written).
+name: Paper check
+on:
+  push:
+    branches: [main]
+    paths: ['rust/paper-rs/**', 'scripts/paper.py', 'scripts/paper_rs.py', '.github/workflows/paper-check.yml']
+  workflow_dispatch:
+    inputs:
+      probe:
+        description: 'Also run the margin probe (Angel One)'
+        type: boolean
+        default: true
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/paper-rs/target
+          key: paper-rs-${{ runner.os }}-${{ hashFiles('rust/paper-rs/Cargo.toml', 'rust/paper-rs/src/**') }}
+          restore-keys: paper-rs-${{ runner.os }}-
+      - run: cargo build --release --manifest-path rust/paper-rs/Cargo.toml
+      - run: curl -sf -o /tmp/master.json https://margincalculator.angelone.in/OpenAPI_File/files/OpenAPIScripMaster.json
+      - run: python3 -I rust/paper-rs/parity.py /tmp/master.json 2
+  margin:
+    if: github.event_name == 'workflow_dispatch' && inputs.probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Margin of each open paper position
+        env:
+          ANGEL_API_KEY: ${{ secrets.ANGEL_API_KEY }}
+          ANGEL_CLIENT_ID: ${{ secrets.ANGEL_CLIENT_ID }}
+          ANGEL_PIN: ${{ secrets.ANGEL_PIN }}
+          ANGEL_TOTP_SECRET: ${{ secrets.ANGEL_TOTP_SECRET }}
+        run: |
+          for b in paper paper-rs; do git fetch -q --depth 1 origin "+refs/heads/$b:refs/remotes/origin/$b"; done
+          git show origin/paper:paper.json > /tmp/py.json; git show origin/paper-rs:paper_rs.json > /tmp/rs.json
+          python3 -I - <<'PY'
+          import json, sys
+          sys.path.insert(0, "scripts")
+          import straddle as S, paper as PT
+          key, jwt = S.login()
+          for f in ("/tmp/py.json", "/tmp/rs.json"):
+              for p in json.load(open(f)).get("open") or []:
+                  m = PT.margin(key, jwt, p["legs"], PT.LOT_MULT.get(p["u"], 1))
+                  pct = f"{p['mark_pnl'] / m * 100:+.2f}%" if m else "-"
+                  print(f"{f[5:7]} {p['u']:10} {p['strategy']:9} margin {m}  P&L {p['mark_pnl']}  {pct}", flush=True)
+          PY

@@ -19,6 +19,10 @@ Intraday trades enter at NSE 09:20 / MCX 09:15 IST and exit at NSE 15:15 / MCX 2
 of the premium collected (calendar: 30% of the net debit). Expiry: NSE nearest (incl. expiry day); MCX nearest with at
 least 1 day left (expiry-day MCX options are thin). The EMA trade always uses an expiry with at least 1 day left.
 Fills and marks at the mid of the best bid / ask (last traded price when one side is empty); no brokerage, taxes or slippage. State lives in paper.json on the `paper` branch.
+Entries only fill when every leg has a two-sided market no wider than ENTRY_SPREAD (10%) of its mid; otherwise the entry
+waits for a later tick inside the usual entry window (thin MCX far-month options at the open once gave a mid ~45% too high).
+Margin: each new position's margin is looked up once from Angel One's margin calculator (SPAN + exposure, with the hedge
+benefit of the whole position) and kept in st["margins"][id], so the page can show P&L as a % of the margin required.
 """
 import datetime as dt, json, math, os, threading, time
 
@@ -33,6 +37,7 @@ EMA_FAST, EMA_SLOW, BAR = 21, 50, 900
 MIN_BARS = 60
 TIMES = {"NSE": ("09:20", "15:15"), "MCX": ("09:15", "23:15")}
 MAX_TRADES = 20000
+ENTRY_SPREAD = 0.10   # entry legs need bid/ask within 10% of the mid
 DELTA_BAND, ADJ_GAP, RATE, MIN_GAIN = 0.30, 120, 0.065, 0.05   # roll only if |delta| falls by >= MIN_GAIN
 CLOSE_T = {"NSE": "15:30", "MCX": "23:30"}
 SEED_HOOKS = []     # f(underlying, token, candles): the Rust engine (paper_rs.py) gets the same EMA history
@@ -114,13 +119,16 @@ def ema(vals, n):
 
 
 class Paper:
-    def __init__(self, state):
+    def __init__(self, state, off=False):
+        """off: the saved book could not be read this run, so this engine does nothing (and never overwrites it)."""
         self.st = state or {}
-        for k, v in (("open", []), ("trades", []), ("ema", {}), ("done", {})):
+        for k, v in (("open", []), ("trades", []), ("ema", {}), ("done", {}), ("margins", {})):
             self.st.setdefault(k, v)
         self.plans, self.planned = {}, None
         self.dirty = self.event = False
         self.seeding = {}
+        self.off = off
+        self.waits = set()
 
     # ------------------------------------------------------------------ helpers
     def replan(self, master, now):
@@ -307,6 +315,8 @@ class Paper:
     # ------------------------------------------------------------------ one step
     def step(self, key, jwt, now, open_mkt):
         """open_mkt: {'NSE': bool, 'MCX': bool} from the exchange hours. One quote call for prices, one for option legs."""
+        if self.off:
+            return
         today = now.date()
         live = {n: P for n, P in self.plans.items() if open_mkt.get(P["mkt"])}
         # drop stale positions first (a missed exit: workflow gap, holiday): close at the last price seen
@@ -418,8 +428,12 @@ class Paper:
         for n, strat, legs, spot in wants:
             if strat == "ema" and any(p["u"] == n and p["strategy"] == "ema" for p in self.st["open"]):
                 continue   # the opposite position could not be closed this tick
-            prices = [opx(q2.get(l["tok"])) for l in legs]
+            prices = [entry_px(q2.get(l["tok"])) for l in legs]
             if not all(v > 0 for v in prices):
+                w = (n, strat, today.isoformat())
+                if w not in self.waits:   # once a day per trade: the market is too wide (or one-sided) to fill fairly
+                    self.waits.add(w)
+                    print(f"PAPER wait {n} {strat}: " + ", ".join(f"{l['sym']} {spread_txt(q2.get(l['tok']))}" for l, v in zip(legs, prices) if not v > 0), flush=True)
                 continue
             for l, v in zip(legs, prices):
                 l["entry"] = l["mark"] = v
@@ -468,6 +482,43 @@ def opx(q, prev=None):
             return round(mid, 2)
         return round(min(max(prev, b), a), 2)
     return prev or ltp
+
+
+def bid_ask(q):
+    d = (q or {}).get("depth") or {}
+    try:
+        return float(d["buy"][0]["price"] or 0), float(d["sell"][0]["price"] or 0)
+    except (KeyError, IndexError, TypeError, ValueError):
+        return 0.0, 0.0
+
+
+def entry_px(q):
+    """Entry fill: the bid/ask mid, only when both sides are quoted and the spread is within ENTRY_SPREAD of the mid; else 0."""
+    b, a = bid_ask(q)
+    if b > 0 and a >= b:
+        mid = (a + b) / 2
+        if a - b <= ENTRY_SPREAD * mid:
+            return round(mid, 2)
+    return 0.0
+
+
+def spread_txt(q):
+    b, a = bid_ask(q)
+    return f"bid {b:g} / ask {a:g}" if b > 0 and a > 0 else "one-sided"
+
+
+def margin(key, jwt, legs, mult=1):
+    """Margin required for the whole position (all legs together, so hedges count), from Angel One's margin calculator.
+    MCX gold options are ordered in lots of 1 kg while the premium is per 10 g, hence qty // mult. None on failure."""
+    pos = [{"exchange": l["exch"], "qty": int(l["qty"] // mult), "price": 0, "productType": "CARRYFORWARD",
+            "token": str(l["tok"]), "tradeType": "SELL" if l["side"] < 0 else "BUY", "orderType": "MARKET"} for l in legs]
+    try:
+        d = S.post("/rest/secure/angelbroking/margin/v1/batch", {"positions": pos}, key, jwt)
+        v = float((d or {}).get("totalMarginRequired") or 0)
+        return round(v, 2) if v > 0 else None
+    except Exception as e:
+        print(f"WARN margin: {type(e).__name__}: {str(e)[:160]}", flush=True)
+        return None
 
 
 def quotes(key, jwt, toks):

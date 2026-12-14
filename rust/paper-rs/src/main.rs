@@ -24,6 +24,7 @@ const DELTA_BAND: f64 = 0.30;
 const ADJ_GAP: f64 = 120.0;
 const RATE: f64 = 0.065;
 const MIN_GAIN: f64 = 0.05;
+const ENTRY_SPREAD: f64 = 0.10; // entry legs need bid/ask within 10% of the mid (paper.ENTRY_SPREAD)
 const IST: i64 = 19800;
 
 fn times(mkt: &str) -> (i64, i64) {
@@ -199,6 +200,27 @@ fn opx(q: Option<&Value>, prev: f64) -> f64 {
         return rnd(prev.max(b).min(a), 2);
     }
     if prev != 0.0 { prev } else { ltp }
+}
+/// Same as paper.entry_px: the bid/ask mid only when both sides are quoted and the spread is within ENTRY_SPREAD of the
+/// mid; else 0 (the entry waits for a later tick).
+fn entry_px(q: Option<&Value>) -> f64 {
+    let q = match nonempty(q) { Some(q) => q, None => return 0.0 };
+    let (mut b, mut a) = (0.0, 0.0);
+    if let Some(d) = q.get("depth") {
+        let bp = d.get("buy").and_then(|x| x.get(0)).and_then(|x| x.get("price"));
+        let sp = d.get("sell").and_then(|x| x.get(0)).and_then(|x| x.get("price"));
+        if let (Some(bp), Some(sp)) = (bp, sp) {
+            b = num(Some(bp));
+            a = num(Some(sp));
+        }
+    }
+    if b > 0.0 && a >= b {
+        let mid = (a + b) / 2.0;
+        if a - b <= ENTRY_SPREAD * mid {
+            return rnd(mid, 2);
+        }
+    }
+    0.0
 }
 fn fresh(q: Option<&Value>, today: i64) -> bool {
     let s = |k: &str| q.and_then(|q| q.get(k)).and_then(|v| v.as_str()).filter(|s| !s.is_empty());
@@ -715,7 +737,7 @@ impl Eng {
             if strat == "ema" && self.st.open.iter().any(|p| p.u == n && p.strategy == "ema") {
                 continue; // the opposite position could not be closed this tick
             }
-            let prices: Vec<f64> = legs.iter().map(|l| opx(q2.get(&l.tok), 0.0)).collect();
+            let prices: Vec<f64> = legs.iter().map(|l| entry_px(q2.get(&l.tok))).collect();
             if !prices.iter().all(|&v| v > 0.0) {
                 continue;
             }
