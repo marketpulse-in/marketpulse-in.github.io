@@ -110,14 +110,22 @@ def main():
                     planned, master = now.date(), True   # plans kept; drop the 39 MB list
                 tick = one_tick(key, jwt, plans, now, nse, mcx)
                 fails = 0
-                if nse and skp and time.time() - sk_t >= SK.EVERY:
+                # every 5 minutes in NSE hours; on a weekday after the close, once from the day's last traded prices
+                # when the day has no value yet (e.g. the job was not running at the close)
+                after = (not nse and now.weekday() < 5 and now.time() >= dt.time(15, 31)
+                         and now.date().isoformat() not in skew.get("days", {}) and not skew.get("tried_close"))
+                if skp and (nse or after) and time.time() - sk_t >= SK.EVERY:
                     sk_t = time.time()
+                    if after:
+                        skew["tried_close"] = True
                     try:
-                        v = SK.compute(key, jwt, skp, now)
+                        v = SK.compute(key, jwt, skp, now, closed=after)
                         if v:
                             skew["now"] = v; skew.setdefault("days", {})[v["date"]] = {k: v[k] for k in ("rr25", "put25", "call25", "atm", "fut", "t")}
                             if not skew.get("logged"):
                                 print(f"OK skew {v['t'][11:16]} rr25={v['rr25']} atm={v['atm']} put25={v['put25']} call25={v['call25']}", flush=True); skew["logged"] = 1
+                        elif after:
+                            print("WARN skew: no value from the day's last prices", flush=True)
                     except Exception as e:
                         print(f"WARN skew: {type(e).__name__}: {str(e)[:160]}", flush=True)
                 if tick and (skew.get("now") or {}).get("date") == now.date().isoformat():
@@ -195,7 +203,7 @@ def load_skew():
     try:
         git("fetch", "-q", "--depth", "1", "origin", "+refs/heads/live:refs/remotes/origin/live")
         d = json.loads(git("show", "origin/live:skew_live.json"))
-        d.pop("logged", None)
+        d.pop("logged", None); d.pop("tried_close", None)
         return d if isinstance(d.get("days"), dict) else {"days": {}}
     except Exception:
         return {"days": {}}

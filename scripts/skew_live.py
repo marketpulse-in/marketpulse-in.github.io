@@ -61,17 +61,29 @@ def interp(pts, x):
     return None
 
 
-def smile(F, T, chain, q):
-    """25-delta put / call and ATM vol for one expiry, from OTM option mids."""
+def last_px(q, floor):
+    """After the close: the last traded price, like the nightly method's closes (traded today, volume above the floor)."""
+    q = q or {}
+    p, v = float(q.get("ltp") or 0), float(q.get("tradeVolume") or 0)
+    return p if p >= 0.5 and v > 0 and v >= floor else None
+
+
+def smile(F, T, chain, q, closed=False):
+    """25-delta put / call and ATM vol for one expiry, from OTM option mids (or last prices after the close)."""
     df = math.exp(-PT.RATE * T)
     puts, calls, ivk = [], [], []
+    floor = 0.0
+    if closed:   # volume floor: 0.2% of the busiest selected strike (drops stale thin trades, as the nightly job does)
+        vols = [float((q.get(l[("PE" if k <= F else "CE")]) or {}).get("tradeVolume") or 0) for k, l in chain.items()
+                if abs(k / F - 1) <= BAND and not k % STEP and ("PE" if k <= F else "CE") in l]
+        floor = 0.002 * max(vols or [0])
     for k, legs in chain.items():
         if abs(k / F - 1) > BAND or k % STEP:
             continue
         typ = "PE" if k <= F else "CE"
         if typ not in legs:
             continue
-        m = mid(q.get(legs[typ]))
+        m = last_px(q.get(legs[typ]), floor) if closed else mid(q.get(legs[typ]))
         if not m:
             continue
         iv = PT.implied_vol(F, k, T, m, typ, True)
@@ -85,7 +97,7 @@ def smile(F, T, chain, q):
     return (p25, c25, atm) if None not in (p25, c25, atm) else None
 
 
-def compute(key, jwt, P, now):
+def compute(key, jwt, P, now, closed=False):
     if not P:
         return None
     fq = PT.quotes(key, jwt, {"NFO": {x["fut"] for x in P}})
@@ -104,7 +116,7 @@ def compute(key, jwt, P, now):
     res = []
     for x, F in zip(P, Fs):
         T = years(x["expiry"], now)
-        s = smile(F, T, x["chain"], q)
+        s = smile(F, T, x["chain"], q, closed)
         if not s:
             return None
         res.append((T, s))
@@ -116,4 +128,4 @@ def compute(key, jwt, P, now):
     put25, call25, atm = (to30(s1[i], s2[i]) for i in range(3))
     return {"t": now.isoformat(timespec="seconds"), "date": now.date().isoformat(), "rr25": round(put25 - call25, 2),
             "put25": round(put25, 2), "call25": round(call25, 2), "atm": round(atm, 2), "fut": round(Fs[0], 2),
-            "expiries": [x["expiry"].isoformat() for x in P]}
+            "expiries": [x["expiry"].isoformat() for x in P], "src": "last traded prices after the close" if closed else "bid/ask mids"}
