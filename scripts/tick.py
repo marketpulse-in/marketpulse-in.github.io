@@ -229,6 +229,22 @@ def apply_restore(paper, rs_book, path=os.path.join(os.path.dirname(os.path.absp
         return paper
     void = set(R.get("void") or [])
     note = {"reason": R.get("void_reason", "voided"), "at": dt.datetime.now(IST).isoformat(timespec="seconds")}
+    if "history" not in R:   # void only: take the listed positions / trades out of both books, keep everything else
+        n = 0
+        for b in (rs_book, paper.st):
+            if b.get("restore") == R["id"]:
+                continue
+            gone = []
+            for k in ("open", "trades"):
+                gone += [dict(id=x["id"], u=x["u"], strategy=x["strategy"], opened=x.get("opened"), mark_pnl=x.get("mark_pnl", x.get("pnl")), **note)
+                         for x in b.get(k) or [] if x["id"] in void]
+                b[k] = [x for x in b.get(k) or [] if x["id"] not in void]
+            b["voided"] = (b.get("voided") or []) + gone
+            b["restore"] = R["id"]
+            n += len(gone)
+        print(f"OK paper: voided {sorted(void)} ({R['id']}, {n} entries across both books)", flush=True)
+        paper.dirty = paper.event = True
+        return paper
     gone = []
     if rs_book.get("restore") != R["id"]:
         for k in ("open", "trades"):

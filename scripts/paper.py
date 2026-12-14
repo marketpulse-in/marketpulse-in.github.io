@@ -77,6 +77,35 @@ def delta(spot, K, T, price, typ, fut):
     return d * df if fut else d * (F / spot) * df   # sensitivity to the quoted underlying
 
 
+def implied_vol(spot, K, T, price, typ, fut):
+    """Implied vol from a premium (same bisection as delta()); None at or below intrinsic."""
+    df = math.exp(-RATE * T)
+    F = spot if fut else spot / df
+    target = price / df
+    intr = max(0.0, (F - K) if typ == "CE" else (K - F))
+    if target <= intr + 1e-6:
+        return None
+    lo, hi = 0.005, 4.0
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        if bs(F, K, T, mid, typ)[0] > target:
+            hi = mid
+        else:
+            lo = mid
+    return (lo + hi) / 2
+
+
+def model_px(spot, K, T, vol, typ, fut):
+    df = math.exp(-RATE * T)
+    return bs(spot if fut else spot / df, K, T, vol, typ)[0] * df
+
+
+def wide(q):
+    """No usable two-sided market: a side missing or the spread above 5% of the mid (opx then keeps a stale mark)."""
+    b, a = bid_ask(q)
+    return not (b > 0 and a >= b and a - b <= 0.05 * (a + b) / 2)
+
+
 def hm(s):
     return dt.time(*map(int, s.split(":")))
 
@@ -161,6 +190,32 @@ class Paper:
     def years(e, mkt, now):
         x = dt.datetime.combine(dt.date.fromisoformat(e), hm(CLOSE_T[mkt]), IST)
         return max((x - now).total_seconds(), 900) / (365 * 86400)
+
+    def mark_far(self, p, q2, sp, mkt, now):
+        """Calendar far-expiry legs with no usable market (thin MCX months): priced at the near-expiry leg's implied vol
+        (same type and strike) on the far expiry's own underlying, kept inside the bid/ask when both are quoted.
+        Such legs carry "model": true (the fast feed then keeps the book's mark for them)."""
+        fut = mkt == "MCX"
+        e0 = min(l["expiry"] for l in p["legs"])
+        for l in p["legs"]:
+            if l["expiry"] == e0:
+                continue
+            q = q2.get(l["tok"])
+            v = 0.0
+            if wide(q):
+                near = next((x for x in p["legs"] if x["expiry"] == e0 and x["type"] == l["type"]), None)
+                s0, s1 = sp.get(dt.date.fromisoformat(e0)), sp.get(dt.date.fromisoformat(l["expiry"]))
+                if near and near["mark"] > 0 and s0 and s1:
+                    vol = implied_vol(s0, near["strike"], self.years(e0, mkt, now), near["mark"], l["type"], fut)
+                    if vol:
+                        v = model_px(s1, l["strike"], self.years(l["expiry"], mkt, now), vol, l["type"], fut)
+                        b, a = bid_ask(q)
+                        if b > 0 and a >= b:
+                            v = min(max(v, b), a)
+            if v > 0:
+                l["mark"], l["model"] = round(v, 2), True
+            else:
+                l.pop("model", None)
 
     def net_delta(self, p, legs, spot, now, mkt):
         return sum(l["side"] * delta(spot, l["strike"], self.years(l["expiry"], mkt, now), l["mark"], l["type"], mkt == "MCX") for l in legs)
@@ -403,6 +458,8 @@ class Paper:
                 v = opx(q2.get(l["tok"]), l["mark"])
                 if v > 0:
                     l["mark"] = v
+            if p["strategy"] == "calendar":
+                self.mark_far(p, q2, ready[n], live[n]["mkt"], now)
             p["mark_pnl"], p["marked"] = round(self.pnl(p), 2), now.isoformat(timespec="seconds")
             self.dirty = True
             x_t = dt.datetime.combine(today, hm(TIMES[live[n]["mkt"]][1]), IST)

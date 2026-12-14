@@ -115,7 +115,8 @@ class Feed(threading.Thread):
                     k = (eng, p.get("id"), l["tok"])
                     prev = self.marks.get(k, l.get("mark"))
                     pk = Q.get(str(l["tok"]))
-                    m = PT.opx(as_quote(pk), prev) if pk else prev
+                    # calendar far legs priced by the engines' model (no usable market): keep the book's mark
+                    m = l.get("mark") if l.get("model") else PT.opx(as_quote(pk), prev) if pk else prev
                     if not m:
                         ok = False; break
                     self.marks[k] = m

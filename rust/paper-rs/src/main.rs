@@ -146,6 +146,77 @@ fn delta(spot: f64, k: f64, t: f64, price: f64, typ: &str, fut: bool) -> f64 {
     let d = bs(f, k, t, (lo + hi) / 2.0, typ).1;
     if fut { d * df } else { d * (f / spot) * df }
 }
+/// Same as paper.implied_vol: the bisection of delta(); None at or below intrinsic.
+fn implied_vol(spot: f64, k: f64, t: f64, price: f64, typ: &str, fut: bool) -> Option<f64> {
+    let df = (-RATE * t).exp();
+    let f = if fut { spot } else { spot / df };
+    let target = price / df;
+    let intr = f64::max(0.0, if typ == "CE" { f - k } else { k - f });
+    if target <= intr + 1e-6 {
+        return None;
+    }
+    let (mut lo, mut hi) = (0.005, 4.0);
+    for _ in 0..60 {
+        let mid = (lo + hi) / 2.0;
+        if bs(f, k, t, mid, typ).0 > target { hi = mid } else { lo = mid }
+    }
+    Some((lo + hi) / 2.0)
+}
+fn model_px(spot: f64, k: f64, t: f64, vol: f64, typ: &str, fut: bool) -> f64 {
+    let df = (-RATE * t).exp();
+    bs(if fut { spot } else { spot / df }, k, t, vol, typ).0 * df
+}
+/// paper.bid_ask: best bid and ask from the depth (0 when missing)
+fn bid_ask(q: Option<&Value>) -> (f64, f64) {
+    let q = match nonempty(q) { Some(q) => q, None => return (0.0, 0.0) };
+    if let Some(d) = q.get("depth") {
+        let bp = d.get("buy").and_then(|x| x.get(0)).and_then(|x| x.get("price"));
+        let sp = d.get("sell").and_then(|x| x.get(0)).and_then(|x| x.get("price"));
+        if let (Some(bp), Some(sp)) = (bp, sp) {
+            return (num(Some(bp)), num(Some(sp)));
+        }
+    }
+    (0.0, 0.0)
+}
+fn wide(q: Option<&Value>) -> bool {
+    let (b, a) = bid_ask(q);
+    !(b > 0.0 && a >= b && a - b <= 0.05 * (a + b) / 2.0)
+}
+/// paper.Paper.mark_far: calendar far-expiry legs without a usable market, priced at the near leg's implied vol.
+fn mark_far(p: &mut Pos, q2: &HashMap<String, Value>, sp: &HashMap<i64, f64>, mkt: &str, now: f64) {
+    let fut = mkt == "MCX";
+    let e0 = p.legs.iter().map(|l| l.expiry.clone()).min().unwrap_or_default();
+    let near: Vec<(String, f64, f64)> = p.legs.iter().filter(|l| l.expiry == e0).map(|l| (l.typ.clone(), l.strike, l.mark)).collect();
+    for l in p.legs.iter_mut() {
+        if l.expiry == e0 {
+            continue;
+        }
+        let q = q2.get(&l.tok);
+        let mut v = 0.0;
+        if wide(q) {
+            let nr = near.iter().find(|x| x.0 == l.typ);
+            let s0 = parse_day(&e0).and_then(|d| sp.get(&d)).copied().unwrap_or(0.0);
+            let s1 = parse_day(&l.expiry).and_then(|d| sp.get(&d)).copied().unwrap_or(0.0);
+            if let Some(nr) = nr {
+                if nr.2 > 0.0 && s0 != 0.0 && s1 != 0.0 {
+                    if let Some(vol) = implied_vol(s0, nr.1, years(&e0, mkt, now), nr.2, &l.typ, fut) {
+                        v = model_px(s1, l.strike, years(&l.expiry, mkt, now), vol, &l.typ, fut);
+                        let (b, a) = bid_ask(q);
+                        if b > 0.0 && a >= b {
+                            v = v.max(b).min(a);
+                        }
+                    }
+                }
+            }
+        }
+        if v > 0.0 {
+            l.mark = rnd(v, 2);
+            l.model = true;
+        } else {
+            l.model = false;
+        }
+    }
+}
 fn ema(vals: &[f64], n: usize) -> Vec<f64> {
     let k = 2.0 / (n as f64 + 1.0);
     let mut out = Vec::with_capacity(vals.len());
@@ -248,6 +319,8 @@ struct Leg {
     mark: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     exit: Option<f64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    model: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -692,6 +765,9 @@ impl Eng {
                 if v > 0.0 {
                     l.mark = v;
                 }
+            }
+            if p.strategy == "calendar" {
+                mark_far(&mut p, &q2, sp, &pl.mkt, now);
             }
             p.mark_pnl = rnd(pnl(&p), 2);
             p.marked = iso_dt(now);
