@@ -111,7 +111,7 @@ def same(a, b, path):
             diffs.append(f"{path}: {a!r} vs {b!r}")
     elif isinstance(a, dict) and isinstance(b, dict):
         for k in sorted(set(a) | set(b)):
-            if path == "" and k in ("rules", "cmp"):
+            if path == "" and k in ("rules", "cmp", "margins", "margins_rs"):   # margins: looked up by tick.py, kept in the Python book only
                 continue
             same(a.get(k, MISSING), b.get(k, MISSING), f"{path}.{k}")
     elif isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
