@@ -434,10 +434,11 @@
 
     // movers
     const ml = (list, ul) => { ul.replaceChildren(...(list || []).slice(0, 8).map((r) => { const li = el('li'); const nm = el('span', 'nm', r.name || r.symbol); nm.append(el('small', '', r.symbol)); li.append(nm, signed(r.week_pct)); li.title = `${r.name} · close ₹${F.inr(r.close)} · mcap ₹${F.int(r.mcap_cr)} cr`; return li; })); };
-    const MV = liveBroad && SW.movers && (SW.movers.gainers || []).length ? SW.movers : null;   // live from NSE when newer
+    // movers: always the live list (live job, recomputed every 30 minutes) when there is one; the nightly list is only a fallback
+    const MV = SW && SW.movers && (SW.movers.gainers || []).length ? SW.movers : null;
     ml((MV || M.movers || {}).gainers, $('#ov-gainers')); ml((MV || M.movers || {}).losers, $('#ov-losers'));
     const mvNote = $('#ov-gainers').closest('.card').querySelector('.card-head .note');
-    if (mvNote) mvNote.textContent = MV ? `NSE stocks, market cap ₹2,000 cr and up (AMFI list, ${F.int(MV.universe)} stocks) · week to date, live from NSE`
+    if (mvNote) mvNote.textContent = MV ? `NSE stocks, market cap ₹2,000 cr and up (AMFI list, ${F.int(MV.universe)} stocks) · week to date from NSE, refreshed every 30 minutes${SW.movers_at ? ' · last ' + String(SW.movers_at).slice(11, 16) + ' IST' : ''}`
       : 'NSE stocks, market cap ₹2,000 cr and up';
 
     // block deals teaser

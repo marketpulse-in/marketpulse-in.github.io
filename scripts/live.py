@@ -141,6 +141,7 @@ def equity_quotes(want):
     return out
 
 
+MOVERS_EVERY = 1800   # seconds: biggest movers are recomputed every 30 minutes
 MCAP_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mcap2000.json")
 
 
@@ -190,6 +191,11 @@ def sectors_week(prev_file, wrap=None):
                            final=bool((wrap or {}).get("final")))
     # biggest movers this week: stocks of ₹2,000 cr and up (AMFI average market cap list), from the close before the week
     movers = None
+    slot = int(time.time()) // MOVERS_EVERY          # recomputed once per half hour (on the hour and half past)
+    if same and prev.get("movers") and prev.get("movers_slot") == slot:
+        return dict(movers=prev["movers"], movers_slot=slot, movers_at=prev.get("movers_at"), stock_base=prev.get("stock_base"),
+                    breadth=breadth, nse_time=ts, session=session.isoformat(), week_start=monday, base_from=base_from, base_all=base,
+                    items=items, broad=[broad[k] for k in BROAD if k in broad], indices_up=up, indices_total=total)
     try:
         cap = json.load(open(MCAP_FILE))
         sb = {k: v for k, v in (prev.get("stock_base") or {}).items()} if same else {}
@@ -208,7 +214,8 @@ def sectors_week(prev_file, wrap=None):
         stock_base = sb
     except Exception as e:
         print("WARN movers", type(e).__name__, str(e)[:120]); stock_base = prev.get("stock_base") if same else None
-    return dict(movers=movers, stock_base=stock_base, breadth=breadth, nse_time=ts, session=session.isoformat(), week_start=monday, base_from=base_from, base_all=base, items=items,
+    return dict(movers=movers, movers_slot=slot if movers else None, movers_at=dt.datetime.now(IST).isoformat(timespec="minutes") if movers else None,
+                stock_base=stock_base, breadth=breadth, nse_time=ts, session=session.isoformat(), week_start=monday, base_from=base_from, base_all=base, items=items,
                 broad=[broad[k] for k in BROAD if k in broad], indices_up=up, indices_total=total)
 
 
