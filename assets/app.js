@@ -1450,7 +1450,7 @@
   function renderLive() {
     const L = D.live; if (!L) { errMsg($('#lv-status'), 'Live prices are not available right now.'); return; }
     const upd = istFmt(L.tick || L.updated, { hour: 'numeric', minute: '2-digit' });
-    if (L.market_open) $('#fresh-text').textContent = `Live · ${upd} IST`;
+    if (L.market_open && $('#fresh-text')) $('#fresh-text').textContent = `Live · ${upd} IST`;
     const sess = L.session ? F.day(L.session) : '';
     const pill = (open) => { const p = el('span', 'live-pill' + (open ? '' : ' closed')); p.append(el('span', 'dot'), open ? 'Market open' : 'Market closed'); return p; };
     $('#lv-status').replaceChildren(pill(L.market_open),
@@ -1769,8 +1769,9 @@
     D.meta = meta;
     const gen = new Date(meta.generated);
     const ageH = (Date.now() - gen) / 36e5;
-    $('#fresh-text').textContent = `Updated ${gen.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })} IST`;
-    if (ageH > 80) $('#fresh-dot').classList.add('stale');
+    // (the "Updated …" badge in the top bar was removed at the user's request; pages carry their own times)
+    const ft = $('#fresh-text'); if (ft) ft.textContent = `Updated ${gen.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })} IST`;
+    if (ageH > 80 && $('#fresh-dot')) $('#fresh-dot').classList.add('stale');
     $('#foot-updated').textContent = `MarketPulse · data published ${gen.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' })} IST`;
     const res = await Promise.allSettled(pending);
     res.forEach((r, i) => { if (r.status === 'fulfilled') D[names[i]] = r.value; else console.warn(r.reason); });
