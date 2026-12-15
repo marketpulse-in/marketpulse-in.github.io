@@ -88,7 +88,7 @@
     { id: 'ec-rates', lg: 'ec-lg-rates', series: [['in_repo', 'RBI repo rate', C.in], ['us_fed', 'Fed funds (upper)', C.us]], fmt: (v) => v.toFixed(2) + '%', step: true },
     { id: 'ec-infl', lg: 'ec-lg-infl', series: [['in_cpi', 'India CPI', C.in], ['in_wpi', 'India WPI', C.in2], ['us_cpi', 'US CPI', C.us], ['us_core_pce', 'US core PCE', C.us3]], fmt: (v) => v.toFixed(1) + '%',
       refs: [{ v: 4, color: C.in, label: 'RBI 4%' }, { v: 2, color: C.us, label: 'Fed 2%', below: true }] },
-    { id: 'ec-yld', lg: 'ec-lg-yld', series: [['in_10y', 'India 10-year', C.in], ['us_10y', 'US 10-year', C.us], ['us_2y', 'US 2-year', C.us3]], fmt: (v) => v.toFixed(2) + '%' },
+    { id: 'ec-yld', lg: 'ec-lg-yld', series: [['us_10y', 'US 10-year', C.us], ['us_2y', 'US 2-year', C.us3]], fmt: (v) => v.toFixed(2) + '%' },
     { id: 'ec-inr', lg: 'ec-lg-inr', series: [['inr', '₹ per US$', C.in]], fmt: (v) => '₹' + v.toFixed(2) },
     { id: 'ec-gr', lg: 'ec-lg-gr', series: [['in_iip', 'India IIP growth', C.in], ['us_gdp', 'US GDP growth', C.us]], fmt: (v) => v.toFixed(1) + '%', ref: 0 },
     { id: 'ec-jobs', lg: 'ec-lg-jobs', series: [['us_unemp', 'US unemployment', C.us]], fmt: (v) => v.toFixed(1) + '%' },
@@ -118,7 +118,7 @@
       { k: 'Fed funds target', v: `${Number(U.lo).toFixed(2)}–${Number(U.hi).toFixed(2)}%`, s: `${bp(U.bps)} on ${F.dayShort(U.d)}${nf ? ' · next ' + F.dayShort(decisionIST(nf).d) : ''}`, cls: U.bps > 0 ? 'down' : U.bps < 0 ? 'up' : '' },
       last('in_cpi') ? { k: 'India CPI inflation', v: f('in_cpi', 1), s: mon(last('in_cpi')[0]) + ' · RBI target 4% (2–6%)' } : { k: 'India CPI, RBI projection', v: pc(R.cpi_proj_fy27, 1), s: 'FY2026-27 (Dec 2026 policy)' },
       { k: 'US CPI inflation', v: f('us_cpi', 1), s: last('us_cpi') ? mon(last('us_cpi')[0]) + (last('us_core_pce') ? ' · core PCE ' + f('us_core_pce', 1) : '') : '' },
-      { k: 'India 10-year yield', v: f('in_10y'), s: last('in_10y') ? mon(last('in_10y')[0]) + ' average' : '' },
+      { k: 'India industrial output', v: last('in_iip') ? F.pct(last('in_iip')[1]) : '—', s: last('in_iip') ? 'IIP growth, ' + mon(last('in_iip')[0]) : '' },
       { k: 'US 10-year yield', v: f('us_10y'), s: last('us_2y') ? `2-year ${f('us_2y')}` : '' },
       { k: 'Rupee per US$', v: last('inr') ? '₹' + last('inr')[1].toFixed(2) : '—', s: last('inr') ? F.day(last('inr')[0]).replace(/^\d+ /, '') : '' },
     ];
@@ -152,7 +152,7 @@
     $('#ec-updated').textContent = `Updated ${new Date(E.updated).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })} IST · refreshed twice a day`;
     paintKpis(); paintNext(); paintCal(); paintTable(); drawAll();
     $('#ec-cal-note').textContent = `RBI announces at 10:00 am IST on the last day of the meeting; the Fed at 2:00 pm New York time (11:30 pm IST in US summer time, 12:30 am IST the next day in winter). * = Fed meeting with economic projections (dot plot). ${E.notes.rbi} ${E.notes.fed}`;
-    $('#ec-foot').textContent = 'Sources: US data, the rupee and India’s 10-year yield from FRED (Federal Reserve Bank of St. Louis); India CPI from the OECD via FRED; industrial production and wholesale prices from MOSPI; RBI decisions and projections from rbi.org.in; Fed dates from federalreserve.gov. Each series is shown as published: monthly averages for yields and the rupee, year-on-year changes for price indices. Not investment advice.';
+    $('#ec-foot').textContent = "Sources: Fed target range from the New York Fed (before March 2016: the effective rate from the Fed's H.15); US inflation and jobs from the Bureau of Labor Statistics; Treasury yields from the US Treasury (monthly averages); US GDP and core PCE from the Bureau of Economic Analysis (via DBnomics); the rupee from Yahoo Finance (month end); India CPI from MoSPI press releases (base 2024 from January 2026, base 2012 before, earlier years via the IMF); industrial production from MoSPI; RBI decisions and projections from rbi.org.in; meeting dates from rbi.org.in and federalreserve.gov. India's 10-year bond yield has no free automated source, so it is not shown. Not investment advice.";
   }
   seg('ec-bank', (v) => { bank = v; if (E) paintCal(); });
   seg('ec-when', (v) => { when = v; if (E) paintCal(); });
