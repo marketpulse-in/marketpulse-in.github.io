@@ -16,14 +16,18 @@ EVENTS = os.path.join(ROOT, "scripts", "econ_events.json")
 UA = {"User-Agent": "Mozilla/5.0 (marketpulse econ data)"}
 
 
-def get(url, tries=3):
+def get(url, tries=2, timeout=25):
     for i in range(tries):
+        t0 = time.time()
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60) as r:
-                return r.read().decode("utf-8", "replace")
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
+                b = r.read().decode("utf-8", "replace")
+            print(f"  GET {url[:90]} {len(b)} B {time.time() - t0:.1f}s", flush=True)
+            return b
         except Exception as e:
             err = e
-            time.sleep(3 * (i + 1))
+            print(f"  GET {url[:90]} failed after {time.time() - t0:.1f}s: {type(e).__name__}: {str(e)[:80]}", flush=True)
+            time.sleep(2)
     raise err
 
 
@@ -77,7 +81,7 @@ def mospi(path):
         j = json.loads(get(f"https://api.mospi.gov.in/api/{path}&Format=JSON&limit=100&page={page}"))
         rows += j.get("data") or []
         tp = ((j.get("meta_data") or {}).get("totalPages")) or 1
-        if page >= tp or page > 60:
+        if page >= tp or page > 25:
             return rows
         page += 1
 
