@@ -1,0 +1,39 @@
+# Put-Call ratio for the F&O positioning page (scripts/pcr.py -> `pcr` branch, one force-pushed commit, no Pages build).
+# NSE posts the F&O bhavcopy in the evening; a few runs so a late file is still picked up.
+name: PCR data
+on:
+  schedule:
+    - cron: '30 12,14,16 * * 1-5'   # 18:00, 20:00, 22:00 IST
+    - cron: '30 3 * * 2-6'          # 09:00 IST next morning (backup)
+  workflow_dispatch:
+    inputs:
+      start:
+        description: 'Backfill from this date (YYYY-MM-DD); blank = last 10 days'
+        type: string
+permissions:
+  contents: write
+concurrency:
+  group: pcr
+  cancel-in-progress: false
+jobs:
+  pcr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Fetch, rebuild and publish
+        env:
+          START: ${{ inputs.start }}
+        run: |
+          set -eu
+          git config user.name "marketpulse pcr"; git config user.email "routine@users.noreply.github.com"
+          git fetch -q --depth 1 origin pcr 2>/dev/null && git show origin/pcr:pcr.json > pcr.json 2>/dev/null || true
+          python3 -I scripts/pcr.py ${START:+$START}
+          old=$(git rev-parse -q --verify 'origin/pcr:pcr.json' 2>/dev/null || true)
+          blob=$(git hash-object -w pcr.json)
+          if [[ "$blob" == "$old" ]]; then echo "no change"; exit 0; fi
+          tree=$(printf '100644 blob %s\tpcr.json\n' "$blob" | git mktree)
+          commit=$(git commit-tree "$tree" -m "pcr: $(TZ=Asia/Kolkata date '+%Y-%m-%d %H:%M') IST")
+          git push -q -f origin "$commit:refs/heads/pcr" && echo "published"

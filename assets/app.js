@@ -1430,6 +1430,48 @@
       g.append(top, tr, sc, el('p', 'note', parts2.join(' ')));
       vz.append(g);
     } else vz.append(el('p', 'empty', 'VIX data is not available right now.'));
+    renderPcr();
+  }
+
+  // Put-Call ratio (scripts/pcr.py -> `pcr` branch): put OI / call OI across all strikes, Nifty + Bank Nifty, end of day.
+  const PCR_RAW = 'https://raw.githubusercontent.com/marketpulse-in/marketpulse-in.github.io/pcr/pcr.json';
+  const PCR_U = [{ u: 'NIFTY', name: 'Nifty', color: 'var(--s1)' }, { u: 'BANKNIFTY', name: 'Bank Nifty', color: 'var(--s2)' }];
+  let pcrRange = null;
+  async function loadPcr() {
+    try {
+      const r = await fetch(`${PCR_RAW}?t=${Math.floor(Date.now() / 600000)}`, { cache: 'no-store' });
+      if (!r.ok) return;
+      D.pcr = await r.json();
+      if (current === 'fno') renderPcr();
+    } catch (e) { /* no PCR yet */ }
+  }
+  function pcrTone(v) { return v == null ? '' : v >= 1.3 ? 'high' : v <= 0.7 ? 'low' : 'neutral'; }
+  function renderPcr() {
+    const P = D.pcr; const box = $('#fo-pcr-kpis'); if (!box) return;
+    if (!P || !P.u || !PCR_U.some((x) => P.u[x.u])) { kpis(box, []); $('#fo-pcr-note').textContent = 'Put-Call ratio data is not available yet (NSE publishes the F&O bhavcopy in the evening).'; return; }
+    kpis(box, PCR_U.filter((x) => P.u[x.u]).flatMap((x) => {
+      const c = P.u[x.u]; const d = ok(c.prev_oi) ? c.pcr_oi - c.prev_oi : null;
+      return [{ k: `${x.name} PCR (OI)`, v: F.plain(c.pcr_oi, 2), cls: c.pcr_oi >= 1 ? 'up' : 'down',
+                s: d == null ? `by open interest · ${F.dayShort(c.date)}` : `${d >= 0 ? '+' : '−'}${Math.abs(d).toFixed(2)} vs ${F.dayShort(c.prev_date)}` },
+              { k: `${x.name} PCR (volume)`, v: F.plain(c.pcr_vol, 2), s: `today's traded contracts` }];
+    }));
+    if (!pcrRange) pcrRange = seg('fo-pcr-range', () => drawPcr());
+    drawPcr();
+    const n = P.u.NIFTY;
+    $('#fo-pcr-note').textContent = 'PCR = put open interest ÷ call open interest, summed across every strike and expiry (NSE F&O bhavcopy, end of day). '
+      + 'Above 1 means more puts are open than calls; a very high reading is often read as excessive hedging or bearishness (and a contrarian positive), a very low one as complacency. '
+      + (n ? `Nifty is at ${F.plain(n.pcr_oi, 2)} — ${pcrTone(n.pcr_oi) === 'high' ? 'put-heavy' : pcrTone(n.pcr_oi) === 'low' ? 'call-heavy' : 'roughly balanced'}.` : '');
+  }
+  function drawPcr() {
+    const P = D.pcr; if (!P || !P.hist) return;
+    const lim = pcrRange ? +pcrRange() : 0;
+    const dates = [...new Set(PCR_U.flatMap((x) => Object.keys(P.hist[x.u] || {})))].sort();
+    const days = lim ? dates.slice(-lim) : dates;
+    chart($('#fo-pcr-chart'), (node, w) => lineChart(node, w, {
+      height: 280, label: 'Put-Call ratio over time (by open interest)', x: days.map(parseDay),
+      ref: 1, yFmt: (v) => F.plain(v, 2),
+      series: PCR_U.map((x) => ({ name: x.name, color: x.color, v: days.map((d) => (P.hist[x.u][d] || {}).pcr_oi ?? null) })),
+    }));
   }
 
   // ---------------------------------------------------------------- MCX
@@ -1857,6 +1899,7 @@
     if (current === 'cash') renderCash();
     refreshLive().then(refreshTick);
     loadDealsHist();
+    loadPcr();
   }
   // shared with assets/backtest.js
   window.MP = { $, $$, el, ok, F, signCls, chart, redraw, svgFor, measure, yAxisLeft, lineChart, makeTable, seg, kpis, tipShow, tipHide, BASE, parseDay, feedOpen };

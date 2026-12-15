@@ -510,7 +510,7 @@
     <div class="page-head">
       <span class="eyebrow">F&amp;O positioning</span>
       <h1>Who is long and who is short</h1>
-      <p class="lede">Open interest in index futures by participant type, from NSE's daily participant-wise OI report. "Long share" is long contracts as a share of long plus short.</p>
+      <p class="lede">Open interest in index futures by participant type, from NSE's daily participant-wise OI report. "Long share" is long contracts as a share of long plus short. Below, the Put-Call ratio from the daily option chain.</p>
     </div>
     <div class="kpis" id="fo-kpis"></div>
     <div class="grid g2">
@@ -523,6 +523,15 @@
         <div class="card-head"><h2>Net contracts</h2></div>
         <div class="tbl-wrap short"><table id="fo-table"></table></div>
         <p class="note">Positive net = more long than short. Futures OI sums to zero across all four groups.</p>
+      </div>
+      <div class="card span2">
+        <div class="card-head">
+          <h2>Put-Call ratio</h2>
+          <div class="seg" id="fo-pcr-range" role="group" aria-label="Range"><button type="button" data-v="21" aria-pressed="false">1M</button><button type="button" data-v="63" aria-pressed="true">3M</button><button type="button" data-v="126">6M</button><button type="button" data-v="0">All</button></div>
+        </div>
+        <div class="kpis" id="fo-pcr-kpis"></div>
+        <div class="chart" id="fo-pcr-chart" style="min-height:260px"></div>
+        <p class="note" id="fo-pcr-note"></p>
       </div>
       <div class="card span2">
         <div class="card-head"><h2>India VIX</h2><span class="note">Expected 30-day volatility of the Nifty 50. Higher means more fear.</span></div>
@@ -982,7 +991,7 @@
 
 <script>window.MP_BASE = "../../";</script>
 <script src="../../assets/vendor/d3.min.js?v=7.8.5"></script>
-<script src="../../assets/app.js?v=202612160030"></script>
+<script src="../../assets/app.js?v=202612160100"></script>
 <script src="../../assets/backtest.js?v=202612091500"></script>
 <script src="../../assets/ipo.js?v=202612102200"></script>
 <script src="../../assets/orderflow.js?v=202612141215"></script>
