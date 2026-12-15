@@ -7,17 +7,18 @@ Strategies
   strangle   intraday: sell the call nearest spot +1% and the put nearest spot -1%, nearest expiry
   calendar   intraday: delta-neutral double calendar: sell the near-expiry ATM call + put, buy the next expiry's call + put
              at the same strike
-  ema        positional: 21 / 50 EMA on 15-minute closes of the index (MCX: the future under the traded options).
-             21 crosses above 50 -> sell an ATM put; crosses below -> sell an ATM call. Held until the opposite cross;
-             rolled to the next expiry at the exit time on its expiry day. No stop-loss.
+  ema        intraday: 21 / 50 EMA on 15-minute closes of the index (MCX: the future under the traded options).
+             21 above 50 -> sell an ATM put; below -> sell an ATM call. Entered from the session's entry time in the
+             current direction, switched on a cross, squared off at the exit time every day. No stop-loss.
 Straddle and strangle are adjusted delta-neutral: every 30 s the net delta (Black-Scholes from each leg's live premium;
 Black-76 for MCX options on futures, r 6.5%) is checked (at least 2 minutes after the last change).
 Straddle: beyond +/-0.30 per lot both legs are re-centred to the new ATM strike.
 Strangle: beyond +/-0.20 per lot the untested (cheaper) leg is rolled to the strike, no further than ATM, that brings
 delta closest to zero; if even ATM is not enough both legs are re-centred to the new +/-1%. Rolled legs' P&L is booked inside
 the same trade, so the 30% stop-loss applies to the day's total.
-Intraday trades enter at NSE 09:20 / MCX 09:15 IST and exit at NSE 15:15 / MCX 23:15, or earlier at a stop-loss of 30%
-of the premium collected (calendar: 30% of the net debit). Expiry: NSE nearest (incl. expiry day); MCX nearest with at
+Every position is intraday: in from NSE 09:20 / MCX 09:15 IST, squared off at NSE 15:20 / MCX 10 minutes before the
+close (23:45; 23:20 while the US is on summer time and MCX closes at 23:30). Straddle, strangle and calendar can also
+exit earlier at a stop-loss of 30% of the premium collected (calendar: 30% of the net debit). Expiry: NSE nearest (incl. expiry day); MCX nearest with at
 least 1 day left (expiry-day MCX options are thin). The EMA trade always uses an expiry with at least 1 day left.
 Fills and marks at the mid of the best bid / ask (last traded price when one side is empty); no brokerage, taxes or slippage. State lives in paper.json on the `paper` branch.
 Entries only fill when every leg has a two-sided market no wider than ENTRY_SPREAD (10%) of its mid; otherwise the entry
@@ -36,7 +37,7 @@ SL_PCT = 0.30
 STRANGLE_OTM = 0.01
 EMA_FAST, EMA_SLOW, BAR = 21, 50, 900
 MIN_BARS = 60
-TIMES = {"NSE": ("09:20", "15:15"), "MCX": ("09:15", "23:15")}
+TIMES = {"NSE": ("09:20", "15:20"), "MCX": ("09:15", "23:45")}   # MCX exit: 23:20 in US summer time (times())
 MAX_TRADES = 20000
 ENTRY_SPREAD = 0.10   # entry legs need bid/ask within 10% of the mid
 DELTA_BAND, ADJ_GAP, RATE, MIN_GAIN = 0.30, 120, 0.065, 0.05   # roll only if |delta| falls by >= MIN_GAIN
@@ -106,6 +107,20 @@ def wide(q):
     """No usable two-sided market: a side missing or the spread above 5% of the mid (opx then keeps a stale mark)."""
     b, a = bid_ask(q)
     return not (b > 0 and a >= b and a - b <= 0.05 * (a + b) / 2)
+
+
+def us_dst(d):
+    """US daylight saving time on date d: second Sunday of March to first Sunday of November (MCX then closes 23:30)."""
+    a, b = dt.date(d.year, 3, 8), dt.date(d.year, 11, 1)
+    a += dt.timedelta((6 - a.weekday()) % 7)
+    b += dt.timedelta((6 - b.weekday()) % 7)
+    return a <= d < b
+
+
+def times(mkt, d):
+    """(entry, exit) HH:MM on date d: exit NSE 15:20, MCX 10 minutes before its close."""
+    o, x = TIMES[mkt]
+    return (o, "23:20") if mkt == "MCX" and us_dst(d) else (o, x)
 
 
 def hm(s):
@@ -379,10 +394,8 @@ class Paper:
         live = {n: P for n, P in self.plans.items() if open_mkt.get(P["mkt"])}
         # drop stale positions first (a missed exit: workflow gap, holiday): close at the last price seen
         for p in list(self.st["open"]):
-            if p["strategy"] != "ema" and p["day"] < today.isoformat():
+            if p["day"] < today.isoformat():   # every position is intraday (EMA too, since 15 Dec 2026)
                 self.close(p, now, "closed at last price seen (no data at exit time)")
-            elif p["strategy"] == "ema" and min(l["expiry"] for l in p["legs"]) < today.isoformat():
-                self.close(p, now, "expired (last price seen)")
         if not live:
             return
         src = {}
@@ -409,7 +422,7 @@ class Paper:
         signals, wants = {}, []      # wants: (n, strategy, legs, meta)
         for n, sp in ready.items():
             P = live[n]
-            o_t, x_t = (dt.datetime.combine(today, hm(s), IST) for s in TIMES[P["mkt"]])
+            o_t, x_t = (dt.datetime.combine(today, hm(s), IST) for s in times(P["mkt"], today))
             src_e = self.ema_src(n, today)
             if src_e and sp.get(self.expiry(n, today, 1)):
                 sig = self.ema_bar(n, src_e, sp[self.expiry(n, today, 1)], now, key, jwt)
@@ -437,7 +450,7 @@ class Paper:
                                                       self.leg(P, f, atm, "CE", 1), self.leg(P, f, atm, "PE", 1)], s))
             side = self.st["ema"].get(n, {}).get("side")
             cur = next((p for p in self.st["open"] if p["u"] == n and p["strategy"] == "ema"), None)
-            if side and (not cur or cur["legs"][0]["type"] != side):
+            if side and (not cur or cur["legs"][0]["type"] != side) and o_t <= now < x_t:   # intraday: entry time to exit time
                 e = self.expiry(n, today, 1)
                 if e and sp.get(e):
                     k = min(P["legs"][e], key=lambda k: abs(k - sp[e]))
@@ -465,13 +478,13 @@ class Paper:
                 self.mark_far(p, q2, ready[n], live[n]["mkt"], now)
             p["mark_pnl"], p["marked"] = round(self.pnl(p), 2), now.isoformat(timespec="seconds")
             self.dirty = True
-            x_t = dt.datetime.combine(today, hm(TIMES[live[n]["mkt"]][1]), IST)
+            x_t = dt.datetime.combine(today, hm(times(live[n]["mkt"], today)[1]), IST)
             if p["strategy"] == "ema":
                 side = self.st["ema"].get(n, {}).get("side")
                 if side and p["legs"][0]["type"] != side:
                     self.close(p, now, f"21 EMA crossed {'above' if side == 'PE' else 'below'} 50 EMA")
-                elif p["legs"][0]["expiry"] == today.isoformat() and now >= x_t:
-                    self.close(p, now, "rolled at expiry")
+                elif now >= x_t:
+                    self.close(p, now, "exit time")
             elif p["mark_pnl"] <= -p["sl"]:
                 self.close(p, now, "stop-loss")
             elif now >= x_t:

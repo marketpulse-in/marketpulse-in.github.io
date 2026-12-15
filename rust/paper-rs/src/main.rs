@@ -31,8 +31,16 @@ const MIN_GAIN: f64 = 0.05;
 const ENTRY_SPREAD: f64 = 0.10; // entry legs need bid/ask within 10% of the mid (paper.ENTRY_SPREAD)
 const IST: i64 = 19800;
 
-fn times(mkt: &str) -> (i64, i64) {
-    if mkt == "MCX" { (9 * 60 + 15, 23 * 60 + 15) } else { (9 * 60 + 20, 15 * 60 + 15) }
+/// (entry, exit) minutes on IST day `d` (paper.times): exit NSE 15:20, MCX 10 minutes before its close.
+fn times(mkt: &str, d: i64) -> (i64, i64) {
+    if mkt == "MCX" { (9 * 60 + 15, if us_dst(d) { 23 * 60 + 20 } else { 23 * 60 + 45 }) } else { (9 * 60 + 20, 15 * 60 + 20) }
+}
+/// US daylight saving time on day `d`: second Sunday of March to first Sunday of November (MCX then closes 23:30).
+fn us_dst(d: i64) -> bool {
+    let (y, _, _) = civil_from_days(d);
+    let sun = |x: i64| x + (6 - (x + 3).rem_euclid(7)).rem_euclid(7); // first Sunday on or after day x (Mon = 0)
+    let (a, b) = (sun(days_from_civil(y, 3, 8)), sun(days_from_civil(y, 11, 1)));
+    a <= d && d < b
 }
 fn close_t(mkt: &str) -> i64 {
     if mkt == "MCX" { 23 * 60 + 30 } else { 15 * 60 + 30 }
@@ -637,10 +645,9 @@ impl Eng {
         let mut keep = Vec::with_capacity(open.len());
         let mut shut = Vec::new();
         for p in open {
-            if p.strategy != "ema" && p.day < tiso {
+            if p.day < tiso {
+                // every position is intraday (EMA too, since 15 Dec 2026)
                 shut.push((p, "closed at last price seen (no data at exit time)"));
-            } else if p.strategy == "ema" && p.legs.iter().map(|l| l.expiry.as_str()).min().map_or(false, |m| m < tiso.as_str()) {
-                shut.push((p, "expired (last price seen)"));
             } else {
                 keep.push(p);
             }
@@ -679,7 +686,7 @@ impl Eng {
         for (i, sp) in &ready {
             let i = *i;
             let (n, mkt) = (self.plans[i].name.clone(), self.plans[i].mkt.clone());
-            let (o, x) = times(&mkt);
+            let (o, x) = times(&mkt, today);
             let (o_t, x_t) = (at(today, o), at(today, x));
             if let Some(e1) = self.expiry(i, today, 1) {
                 let s1 = sp.get(&e1).copied().unwrap_or(0.0);
@@ -726,7 +733,8 @@ impl Eng {
             let side = self.st.ema.get(&n).and_then(|e| e.side.clone()).filter(|s| !s.is_empty());
             let cur = self.st.open.iter().find(|p| p.u == n && p.strategy == "ema");
             if let Some(side) = side {
-                if cur.map_or(true, |c| c.legs[0].typ != side) {
+                if cur.map_or(true, |c| c.legs[0].typ != side) && o_t <= now && now < x_t {
+                    // intraday: entry time to exit time
                     if let Some(e) = self.expiry(i, today, 1) {
                         let s = sp.get(&e).copied().unwrap_or(0.0);
                         if s != 0.0 {
@@ -776,14 +784,14 @@ impl Eng {
             p.mark_pnl = rnd(pnl(&p), 2);
             p.marked = iso_dt(now);
             self.dirty = true;
-            let x_t = at(today, times(&pl.mkt).1);
+            let x_t = at(today, times(&pl.mkt, today).1);
             let mut reason: Option<String> = None;
             if p.strategy == "ema" {
                 let side = self.st.ema.get(&p.u).and_then(|e| e.side.clone()).filter(|s| !s.is_empty());
                 if let Some(side) = side.filter(|s| *s != p.legs[0].typ) {
                     reason = Some(format!("21 EMA crossed {} 50 EMA", if side == "PE" { "above" } else { "below" }));
-                } else if p.legs[0].expiry == tiso && now >= x_t {
-                    reason = Some("rolled at expiry".to_string());
+                } else if now >= x_t {
+                    reason = Some("exit time".to_string());
                 }
             } else if p.mark_pnl <= -p.sl.unwrap_or(f64::INFINITY) {
                 reason = Some("stop-loss".to_string());
@@ -871,7 +879,7 @@ impl Eng {
     fn dump(&mut self) -> Value {
         let lots: Map<String, Value> = self.plans.iter().map(|p| (p.name.clone(), json!(p.mult))).collect();
         self.st.rules = Some(json!({"sl_pct": SL_PCT, "delta_band": {"straddle": DELTA_BAND, "strangle": STRANGLE_BAND}, "adjust_gap_s": ADJ_GAP as i64, "strangle_otm": STRANGLE_OTM,
-            "ema": [EMA_FAST, EMA_SLOW], "bar_minutes": BAR / 60, "times": {"NSE": ["09:20", "15:15"], "MCX": ["09:15", "23:15"]},
+            "ema": [EMA_FAST, EMA_SLOW], "bar_minutes": BAR / 60, "times": {"NSE": ["09:20", "15:20"], "MCX": ["09:15", "23:45"]},
             "lots": lots, "engine": "rust"}));
         serde_json::to_value(&self.st).unwrap_or(Value::Null)
     }
