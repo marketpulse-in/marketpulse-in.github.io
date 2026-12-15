@@ -11,9 +11,10 @@ Strategies
              21 crosses above 50 -> sell an ATM put; crosses below -> sell an ATM call. Held until the opposite cross;
              rolled to the next expiry at the exit time on its expiry day. No stop-loss.
 Straddle and strangle are adjusted delta-neutral: every 30 s the net delta (Black-Scholes from each leg's live premium;
-Black-76 for MCX options on futures, r 6.5%) is checked; beyond +/-0.30 per lot (at least 2 minutes after the last change)
-the untested (cheaper) leg is rolled to the strike, no further than ATM, that brings delta closest to zero; if even ATM is
-not enough the whole position is re-centred (straddle: new ATM; strangle: new +/-1%). Rolled legs' P&L is booked inside
+Black-76 for MCX options on futures, r 6.5%) is checked (at least 2 minutes after the last change).
+Straddle: beyond +/-0.30 per lot both legs are re-centred to the new ATM strike.
+Strangle: beyond +/-0.20 per lot the untested (cheaper) leg is rolled to the strike, no further than ATM, that brings
+delta closest to zero; if even ATM is not enough both legs are re-centred to the new +/-1%. Rolled legs' P&L is booked inside
 the same trade, so the 30% stop-loss applies to the day's total.
 Intraday trades enter at NSE 09:20 / MCX 09:15 IST and exit at NSE 15:15 / MCX 23:15, or earlier at a stop-loss of 30%
 of the premium collected (calendar: 30% of the net debit). Expiry: NSE nearest (incl. expiry day); MCX nearest with at
@@ -39,6 +40,7 @@ TIMES = {"NSE": ("09:20", "15:15"), "MCX": ("09:15", "23:15")}
 MAX_TRADES = 20000
 ENTRY_SPREAD = 0.10   # entry legs need bid/ask within 10% of the mid
 DELTA_BAND, ADJ_GAP, RATE, MIN_GAIN = 0.30, 120, 0.065, 0.05   # roll only if |delta| falls by >= MIN_GAIN
+BANDS = {"straddle": 0.30, "strangle": 0.20}   # adjustment trigger per strategy (|net delta| per lot)
 CLOSE_T = {"NSE": "15:30", "MCX": "23:30"}
 SEED_HOOKS = []     # f(underlying, token, candles): the Rust engine (paper_rs.py) gets the same EMA history
 
@@ -226,7 +228,8 @@ class Paper:
         nd = self.net_delta(p, p["legs"], spot, now, mkt)
         p["delta"] = round(nd, 3)
         last = p["adjust"][-1]["t"] if p.get("adjust") else p["opened"]
-        if abs(nd) <= DELTA_BAND or (now - dt.datetime.fromisoformat(last)).total_seconds() < ADJ_GAP:
+        band = BANDS.get(p["strategy"], DELTA_BAND)
+        if abs(nd) <= band or (now - dt.datetime.fromisoformat(last)).total_seconds() < ADJ_GAP:
             return False
         e = dt.date.fromisoformat(p["legs"][0]["expiry"])
         ks = sorted(P["legs"].get(e, {}))
@@ -241,7 +244,7 @@ class Paper:
         cands = sorted(cands, key=lambda k: abs(k - atm))[:40]
         T = self.years(e.isoformat(), mkt, now)
         best = None
-        if cands:
+        if cands and p["strategy"] != "straddle":   # straddle: straight to ATM, no partial roll
             qs = quotes(key, jwt, {P["exch"]: {P["legs"][e][k][typ][0] for k in cands}})
             rest = sum(l["side"] * delta(spot, l["strike"], T, l["mark"], l["type"], fut) for l in other)
             for k in cands:
@@ -250,7 +253,7 @@ class Paper:
                     nd2 = rest - delta(spot, k, T, v, typ, fut)
                     if best is None or abs(nd2) < abs(best[2]):
                         best = (k, v, nd2)
-        if best and abs(best[2]) <= DELTA_BAND:
+        if best and abs(best[2]) <= band:
             moves, after = [(old, best[0], best[1])], best[2]
         else:   # even ATM is not enough: re-centre both legs
             if p["strategy"] == "straddle":
@@ -516,7 +519,7 @@ class Paper:
                 "today": [t for t in self.st["trades"] if str(t.get("closed", ""))[:10] == d]}
 
     def dump(self):
-        self.st["rules"] = {"sl_pct": SL_PCT, "delta_band": DELTA_BAND, "adjust_gap_s": ADJ_GAP, "strangle_otm": STRANGLE_OTM, "ema": [EMA_FAST, EMA_SLOW], "bar_minutes": BAR // 60,
+        self.st["rules"] = {"sl_pct": SL_PCT, "delta_band": BANDS, "adjust_gap_s": ADJ_GAP, "strangle_otm": STRANGLE_OTM, "ema": [EMA_FAST, EMA_SLOW], "bar_minutes": BAR // 60,
                             "times": TIMES, "lots": {n: P["mult"] for n, P in self.plans.items()}}
         return json.dumps(self.st, separators=(",", ":"), default=str)
 

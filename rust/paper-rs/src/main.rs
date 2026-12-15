@@ -20,7 +20,11 @@ const EMA_SLOW: usize = 50;
 const BAR: i64 = 900;
 const MIN_BARS: usize = 60;
 const MAX_TRADES: usize = 20000;
-const DELTA_BAND: f64 = 0.30;
+const DELTA_BAND: f64 = 0.30; // straddle trigger (paper.BANDS)
+const STRANGLE_BAND: f64 = 0.20; // strangle trigger
+fn band(strategy: &str) -> f64 {
+    if strategy == "strangle" { STRANGLE_BAND } else { DELTA_BAND }
+}
 const ADJ_GAP: f64 = 120.0;
 const RATE: f64 = 0.065;
 const MIN_GAIN: f64 = 0.05;
@@ -866,7 +870,7 @@ impl Eng {
 
     fn dump(&mut self) -> Value {
         let lots: Map<String, Value> = self.plans.iter().map(|p| (p.name.clone(), json!(p.mult))).collect();
-        self.st.rules = Some(json!({"sl_pct": SL_PCT, "delta_band": DELTA_BAND, "adjust_gap_s": ADJ_GAP as i64, "strangle_otm": STRANGLE_OTM,
+        self.st.rules = Some(json!({"sl_pct": SL_PCT, "delta_band": {"straddle": DELTA_BAND, "strangle": STRANGLE_BAND}, "adjust_gap_s": ADJ_GAP as i64, "strangle_otm": STRANGLE_OTM,
             "ema": [EMA_FAST, EMA_SLOW], "bar_minutes": BAR / 60, "times": {"NSE": ["09:20", "15:15"], "MCX": ["09:15", "23:15"]},
             "lots": lots, "engine": "rust"}));
         serde_json::to_value(&self.st).unwrap_or(Value::Null)
@@ -881,7 +885,8 @@ fn adjust(io: &mut Io, p: &mut Pos, pl: &Plan, spot: f64, now: f64) -> Result<bo
     p.delta = Some(rnd(nd, 3));
     let last = p.adjust.as_ref().and_then(|a| a.last()).map(|a| a.t.clone()).unwrap_or_else(|| p.opened.clone());
     let last_t = parse_dt(&last).ok_or("bad time")?;
-    if nd.abs() <= DELTA_BAND || now - last_t < ADJ_GAP {
+    let bd = band(&p.strategy);
+    if nd.abs() <= bd || now - last_t < ADJ_GAP {
         return Ok(false);
     }
     let e = parse_day(&p.legs[0].expiry).ok_or("bad expiry")?;
@@ -901,7 +906,8 @@ fn adjust(io: &mut Io, p: &mut Pos, pl: &Plan, spot: f64, now: f64) -> Result<bo
     let t = years(&day_iso(e), mkt, now);
     let tok = |k: f64, ty: &str| ch.get(k, ty).map(|x| x.0.clone()).ok_or_else(|| format!("no {} {}", k, ty));
     let mut best: Option<(f64, f64, f64)> = None;
-    if !cands.is_empty() {
+    if !cands.is_empty() && p.strategy != "straddle" {
+        // straddle: straight to ATM, no partial roll
         let mut want: Toks = BTreeMap::new();
         for &k in &cands {
             want.entry(pl.exch.clone()).or_default().insert(tok(k, typ)?);
@@ -920,7 +926,7 @@ fn adjust(io: &mut Io, p: &mut Pos, pl: &Plan, spot: f64, now: f64) -> Result<bo
     }
     let mut moves: Vec<(usize, f64, f64)>;
     let mut after: f64;
-    if let Some(b) = best.filter(|b| b.2.abs() <= DELTA_BAND) {
+    if let Some(b) = best.filter(|b| b.2.abs() <= bd) {
         moves = vec![(oi, b.0, b.1)];
         after = b.2;
     } else {
