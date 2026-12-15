@@ -1,4 +1,4 @@
-# World markets heatmap on the Overview page (scripts/world.py -> `world` branch, a fresh snapshot every minute while
+# World markets heatmap on the Overview page (scripts/world.py -> live relay every 10 s + `world` branch every minute while
 # world markets trade, Sun ~20:00 UTC to Fri ~21:00 UTC; every 15 minutes at the weekend for crypto).
 # Each run loops ~5h50m and then dispatches its successor (GitHub's cron is not reliable for this repo; it stays as a backup).
 # Per-second moves come from Hyperliquid straight in the browser (assets/world.js); this job only supplies official levels.
@@ -30,6 +30,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ONCE: ${{ inputs.once && '1' || '' }}
+          # the live relay (cloud/live-feed): snapshots every 10 s straight to open pages; empty = GitHub copy only
+          FEED_URL: ${{ vars.FEED_URL }}
+          FEED_KEY: ${{ secrets.FEED_KEY }}
         run: |
           git config user.name "marketpulse world"; git config user.email "routine@users.noreply.github.com"
           START=$(date +%s)

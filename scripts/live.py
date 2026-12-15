@@ -259,4 +259,5 @@ def main():
     print(f"OK live {out['updated']} open={open_now} indices={len(indices)} stocks={len(stocks)} up={up} nse_wrap={'yes' if wrap else 'no'} sectors={len(out.get('sectors_week', {}).get('items', []))}")
 
 
-main()
+if __name__ == "__main__":   # tick.py imports this file for SECTORS / BROAD / mcp_call
+    main()

@@ -1684,6 +1684,12 @@
     if (T.feed) feedOpen(T.feed);
     document.dispatchEvent(new CustomEvent('mp:tick', { detail: T }));   // paper trading (assets/paper.js) reads T.pt
     if (applyTick(T)) { try { renderLive(); } catch (e) { console.error('renderLive', e); } document.dispatchEvent(new CustomEvent('mp:live', { detail: D.live })); }
+    // Overview sectors + broad indices week to date, refreshed by tick.py every 30 s in NSE hours (on the snapshot's week base)
+    const SW = D.live && D.live.sectors_week;
+    if (T.sw && SW && T.sw.session >= (SW.session || '') && (T.sw.items || []).length) {
+      Object.assign(SW, T.sw);
+      if (current === 'overview' && D.market) { try { renderOverview(); } catch (e) { console.error('renderOverview', e); } }
+    }
   }
   setInterval(refreshTick, 30 * 1000);
 

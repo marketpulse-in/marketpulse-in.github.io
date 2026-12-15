@@ -4,7 +4,9 @@
 Usage: world.py END_EPOCH        (run by .github/workflows/world.yml inside a checkout; loops until END_EPOCH)
        world.py --once FILE      (one snapshot written to FILE, nothing pushed; for testing)
 
-Every 60 seconds (every 15 minutes at the weekend) it builds world.json and force-pushes ONE commit to the `world` branch:
+Every FAST seconds (10) it sends the snapshot as {"w": {...}} to the live relay (cloud/live-feed, the Cloudflare Worker that
+feed.py uses; FEED_URL / FEED_KEY), which pushes it to every open page at once. Every 60 seconds (15 minutes at the
+weekend) it also force-pushes ONE commit to the `world` branch, the fallback when the relay is unreachable:
   world.json          the latest snapshot
   w/<slot>.json       the same snapshot under its time-slot name, <slot> = epoch seconds rounded down to 60 (last 6 kept)
 GitHub's raw server caches a path for 5 minutes, so the page reads w/<slot>.json (a new path each minute is fetched fresh).
@@ -19,10 +21,13 @@ Sources
 """
 import datetime as dt, json, os, subprocess, sys, time, urllib.parse, urllib.request
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 UA = {"User-Agent": "Mozilla/5.0"}
 HL = "https://api.hyperliquid.xyz/info"
 KEEP = 6
+FAST = 10          # seconds between relay updates
 # id, name, region, Yahoo symbol (None = Hyperliquid only), Hyperliquid coin (None = Yahoo only), kind
 MARKETS = [
     ("spx", "S&P 500", "am", "^GSPC", "xyz:SP500", "eq"), ("ndx", "Nasdaq 100", "am", "^NDX", "xyz:XYZ100", "eq"),
@@ -104,12 +109,13 @@ REF = {}   # (coin, quote time) -> perp price then; quote times of shut markets 
 
 
 def ref_at(coin, ts):
+    ts = ts - ts % 60    # one lookup per perp per minute of quote time (Hyperliquid's rate limit)
     k = (coin, ts)
     if k in REF:
         return REF[k]
     try:
         c = hl({"type": "candleSnapshot", "req": {"coin": coin, "interval": "1m", "startTime": (ts - 300) * 1000, "endTime": (ts + 60) * 1000}})
-        c = [x for x in c if x["t"] <= ts * 1000]
+        c = [x for x in c if x["t"] <= ts * 1000]   # the candle of the quote's minute (its close = the price then)
         v = float(c[-1]["c"]) if c else None
     except Exception:
         return None   # try again next minute
@@ -180,6 +186,39 @@ def push(files, note):
     return False
 
 
+class Relay:
+    """{"w": snapshot} to the live relay over one WebSocket (/pubws); off without FEED_URL / FEED_KEY."""
+    def __init__(self):
+        self.url, self.key = os.environ.get("FEED_URL", "").strip().rstrip("/"), os.environ.get("FEED_KEY", "").strip()
+        self.ws, self.retry, self.sent, self.ping = None, 0.0, 0, 0.0
+
+    def send(self, snap):
+        if not (self.url and self.key):
+            return
+        now = time.time()
+        if self.ws is None:
+            if now < self.retry:
+                return
+            try:
+                from orderflow import WS   # stdlib WebSocket client
+                self.ws = WS(self.url.split("://", 1)[1].split("/", 1)[0], "/pubws", {"Authorization": "Bearer " + self.key, "User-Agent": "marketpulse-world/1"})
+                print(f"OK world: publishing to the live relay every {FAST} s", flush=True)
+            except Exception as e:
+                self.ws, self.retry = None, now + 60
+                print(f"WARN world relay: {type(e).__name__}: {str(e)[:120]}", flush=True)
+                return
+        try:
+            self.ws.send(json.dumps({"w": snap}, separators=(",", ":")))
+            self.sent += 1   # the relay never writes to publishers, so there is nothing to read back
+        except Exception as e:
+            print(f"WARN world relay dropped: {type(e).__name__}: {str(e)[:120]}", flush=True)
+            try:
+                self.ws.close()
+            except Exception:
+                pass
+            self.ws, self.retry = None, now + 5
+
+
 def busy(t):
     """World markets trade from Monday morning in New Zealand (Sun ~20:00 UTC) to the US close (Fri ~21:00 UTC)."""
     d = dt.datetime.fromtimestamp(t, dt.timezone.utc)
@@ -193,25 +232,30 @@ def main():
         print(f"OK {len(s['m'])} markets, {sum(1 for r in s['m'] if 'ref' in r)} with a perp reference, "
               f"{sum(1 for r in s['m'] if r.get('open'))} open")
         return
-    end, kept, n = float(sys.argv[1]), [], 0
+    end, kept, n, last_push = float(sys.argv[1]), [], 0, 0
+    relay = Relay()
     while time.time() < end:
+        on = busy(time.time())
         try:
             s = snapshot()
             if len(s["m"]) >= 20:
-                txt = json.dumps(s, separators=(",", ":"))
-                slot = s["t"] - s["t"] % 60
-                kept = [(k, v) for k, v in kept if k != slot][-(KEEP - 1):] + [(slot, txt)]
-                files = {"world.json": txt, **{f"w/{k}.json": v for k, v in kept}}
-                if push(files, f"world: {s['updated']}"):
-                    n += 1
-                    if n == 1 or n % 60 == 0:
-                        print(f"OK {s['updated']}: {len(s['m'])} markets, {sum(1 for r in s['m'] if r.get('open'))} open", flush=True)
+                relay.send(s)
+                step = 60 if on else 900
+                if s["t"] // step != last_push // step:     # the GitHub copy: once a minute (15 at the weekend)
+                    txt = json.dumps(s, separators=(",", ":"))
+                    slot = s["t"] - s["t"] % 60
+                    kept = [(k, v) for k, v in kept if k != slot][-(KEEP - 1):] + [(slot, txt)]
+                    if push({"world.json": txt, **{f"w/{k}.json": v for k, v in kept}}, f"world: {s['updated']}"):
+                        last_push, n = s["t"], n + 1
+                        if n == 1 or n % 60 == 0:
+                            print(f"OK {s['updated']}: {len(s['m'])} markets, {sum(1 for r in s['m'] if r.get('open'))} open, "
+                                  f"{relay.sent} relay updates", flush=True)
             else:
                 print(f"WARN: only {len(s['m'])} markets, not published", flush=True)
         except Exception as e:
             print(f"WARN world: {type(e).__name__}: {str(e)[:160]}", flush=True)
-        step = 60 if busy(time.time()) else 900
-        nxt = (time.time() // step + 1) * step + 3      # 3 s after the next minute
+        step = FAST if on else 300
+        nxt = (time.time() // step + 1) * step + 1
         if nxt >= end:
             break
         time.sleep(max(1.0, nxt - time.time()))

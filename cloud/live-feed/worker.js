@@ -30,6 +30,7 @@ export class Feed {
       this.ctx.acceptWebSocket(server, ['view']);
       if (this.last) server.send(this.last);
       if (this.lastOf) server.send(this.lastOf);
+      if (this.lastW) server.send(this.lastW);
       return new Response(null, { status: 101, webSocket: client });
     }
     return new Response(this.last || '{}', { headers: CORS });   // /last
@@ -41,7 +42,9 @@ export class Feed {
   }
   webSocketMessage(ws, msg) {   // viewers only listen; the publishers' sockets carry the messages
     if (typeof msg !== 'string' || msg.length > 65536 || !this.ctx.getTags(ws).includes('pub')) return;
-    if (msg.startsWith('{"of"')) this.lastOf = msg; else this.last = msg;   // order flow (orderflow.py) vs prices (feed.py)
+    if (msg.startsWith('{"of"')) this.lastOf = msg;        // order flow (orderflow.py)
+    else if (msg.startsWith('{"w"')) this.lastW = msg;     // world markets (world.py), every 10 s
+    else this.last = msg;                                  // prices (feed.py)
     this.fan(msg);
   }
   webSocketClose(ws, code) { try { ws.close(code === 1005 ? 1000 : code, 'bye'); } catch (e) { /* already closed */ } }

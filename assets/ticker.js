@@ -105,7 +105,7 @@
       const [b, a] = d.data.bbo || [];
       const mid = b && a ? (+b.px + +a.px) / 2 : +(b || a || {}).px;
       if (mid > 0) pend[d.data.coin] = mid;
-      if (!flushT) flushT = setTimeout(flush, 1000);   // repaint at most once a second
+      if (!flushT) flushT = setTimeout(flush, 250);   // repaint up to four times a second
     };
     me.onclose = () => { clearInterval(ping); if (ws !== me) return; ws = null; setTimeout(connect, Math.min(60000, 2000 * 2 ** retry++)); };
     me.onerror = () => { try { me.close(); } catch (e) { /* closed */ } };

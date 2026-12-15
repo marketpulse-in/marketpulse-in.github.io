@@ -20,6 +20,7 @@ import paper as PT  # noqa: E402  (paper trading, `paper` branch)
 import paper_rs as RS  # noqa: E402  (the same rules in Rust, side by side, `paper-rs` branch)
 import feed as FD  # noqa: E402  (real-time relay: the same prices every ~2 s over a WebSocket, scripts/feed.py)
 import skew_live as SK  # noqa: E402  (Nifty 30-day volatility skew every 5 minutes -> skew_live.json on `live`)
+import live as LV  # noqa: E402  (NSE live index values for the Overview's sectors / broad indices, every SW_EVERY s)
 
 BASE, END = sys.argv[1], float(sys.argv[2])
 IST = S.IST
@@ -27,6 +28,7 @@ INDICES = [("Nifty 50", "NSE", "99926000"), ("Nifty Bank", "NSE", "99926009"), (
 TAIL = 30 * 60      # seconds of ticks carried in each file
 KEEP = 12           # tick files kept on the branch
 PICKS = {}          # (underlying, expiry) -> the ATM pair quoted on the last tick, for the real-time feed
+SW_EVERY = 30       # seconds: Overview sectors + broad indices week to date (NSE refreshes its live index values each minute)
 
 
 def git(*a, inp=None):
@@ -85,6 +87,7 @@ def main():
     feed = FD.Feed(END)
     feed.start()
     skew, skp, sk_t = load_skew(), None, 0.0
+    sw, sw_t = None, 0.0   # Overview sectors (sectors_now), carried on every tick until the next refresh
     while time.time() < END:
         now = dt.datetime.now(IST)
         nse, mcx = open_now(("09:15", "15:30"), now), open_now(("09:00", "23:55"), now)
@@ -128,6 +131,16 @@ def main():
                             print("WARN skew: no value from the day's last prices", flush=True)
                     except Exception as e:
                         print(f"WARN skew: {type(e).__name__}: {str(e)[:160]}", flush=True)
+                if tick and nse and time.time() - sw_t >= SW_EVERY:
+                    sw_t = time.time()
+                    try:
+                        v = sectors_now(lj)
+                        if v:
+                            sw = v
+                    except Exception as e:
+                        print(f"WARN sectors: {type(e).__name__}: {str(e)[:120]}", flush=True)
+                if tick and nse and sw:
+                    tick["sw"] = sw
                 if tick and (skew.get("now") or {}).get("date") == now.date().isoformat():
                     tick["skew"] = skew["now"]
                 pyms = None
@@ -405,6 +418,46 @@ def one_tick(key, jwt, plans, now, nse, mcx):
     print(f"OK tick {now:%H:%M:%S} " + " ".join(f"{n}={v['last']}" for n, v in out["idx"].items())
           + f" straddles={sum(len(v) for v in out['st'].values())}", flush=True)
     return out
+
+
+def sectors_now(lj):
+    """The Overview's week-to-date sectors and broad indices from NSE's live index values, on the week base that the
+    15-minute snapshot (live.py sectors_week) fixed; None when the snapshot has no base for this week yet."""
+    try:
+        SW = (json.loads(lj) or {}).get("sectors_week") or {}
+    except Exception:
+        return None
+    base = SW.get("base_all") or {}
+    if not base:
+        return None
+    d = LV.mcp_call("cm_get_live_indices", {"group": "", "nameFilter": ""}, timeout=8)
+    ts = d.get("nseTimestamp")
+    rows = [dict(r, group=g) for g, rs in (d.get("indices") or {}).items() for r in rs]
+    try:
+        session = dt.datetime.strptime(str(ts)[:11], "%d-%b-%Y").date()
+    except ValueError:
+        return None
+    if (session - dt.timedelta(days=session.weekday())).isoformat() != SW.get("week_start"):
+        return None   # a new week: wait for the snapshot to set its base
+    items, broad, up, total = [], {}, 0, 0
+    for r in rows:
+        nm = r.get("indexName")
+        if not nm or not r.get("last"):
+            continue
+        b = base.get(nm) or (r.get("previousClose") if SW.get("base_from") == session.isoformat() else None)
+        w = round((r["last"] / b - 1) * 100, 2) if b else None
+        if w is not None and r.get("group") != "fixed_income" and nm != "INDIA VIX":
+            total += 1; up += w > 0
+        row = dict(close=r["last"], day_pct=r.get("percChange"), week_pct=w)
+        if nm in LV.SECTORS:
+            items.append(dict(name=LV.SECTORS[nm], **row))
+        if nm in LV.BROAD:
+            broad[nm] = dict(name=LV.BROAD[nm], **row)
+    if len(items) < 10:
+        return None
+    items.sort(key=lambda x: -(x["week_pct"] if x["week_pct"] is not None else -1e9))
+    return {"nse_time": ts, "session": session.isoformat(), "items": items, "broad": [broad[k] for k in LV.BROAD if k in broad],
+            "indices_up": up, "indices_total": total}
 
 
 def tails(ticks):
