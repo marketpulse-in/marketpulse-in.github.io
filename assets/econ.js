@@ -137,7 +137,7 @@
       { key: 'd', label: 'Period', fmt: (v, r) => (r.k === 'us_gdp' ? 'Q' + (Math.floor(parseDay(r.d).getUTCMonth() / 3) + 1) + ' ' + r.d.slice(0, 4) : mon(r.d)) },
       { key: 'p', label: 'Previous', num: true, fmt: (v, r) => fv(r, r.p) },
       { key: 'ch', label: 'Change', num: true, fmt: (v, r) => (ok(r.ch) ? (r.ch > 0 ? '+' : r.ch < 0 ? '−' : '') + (r.unit === 'k' ? Math.round(Math.abs(r.ch)).toLocaleString('en-IN') + 'k' : Math.abs(r.ch).toFixed(2)) : '—') },
-      { key: 'url', label: 'Source', sort: false, fmt: (v, r) => { const a = el('a', '', /fred/.test(r.url) ? 'FRED' : /rbi/.test(r.url) ? 'RBI' : 'MOSPI'); a.href = r.url; a.target = '_blank'; a.rel = 'noopener'; return a; } },
+      { key: 'url', label: 'Source', sort: false, fmt: (v, r) => { const a = el('a', '', [['newyorkfed', 'New York Fed'], ['bls.gov', 'BLS'], ['bea.gov', 'BEA'], ['treasury.gov', 'US Treasury'], ['yahoo', 'Yahoo Finance'], ['rbi.org', 'RBI'], ['mospi', 'MoSPI']].find(([k]) => r.url.includes(k))?.[1] || 'Source'); a.href = r.url; a.target = '_blank'; a.rel = 'noopener'; return a; } },
     ]);
     t.set(rows);
   }
@@ -151,7 +151,7 @@
     } catch (e) { $('#ec-updated').textContent = 'Economic data is not available right now. Try again later.'; started = false; return; }
     $('#ec-updated').textContent = `Updated ${new Date(E.updated).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })} IST · refreshed twice a day`;
     paintKpis(); paintNext(); paintCal(); paintTable(); drawAll();
-    $('#ec-cal-note').textContent = `RBI announces at 10:00 am IST on the last day of the meeting; the Fed at 2:00 pm New York time (11:30 pm IST in US summer time, 12:30 am IST the next day in winter). * = Fed meeting with economic projections (dot plot). ${E.notes.rbi} ${E.notes.fed}`;
+    $('#ec-cal-note').textContent = `RBI announces at 10:00 am IST on the last day of the meeting; the Fed at 2:00 pm New York time (11:30 pm IST in US summer time, 12:30 am IST the next day in winter). ${E.notes.rbi} ${E.notes.fed}`;
     $('#ec-foot').textContent = "Sources: Fed target range from the New York Fed (before March 2016: the effective rate from the Fed's H.15); US inflation and jobs from the Bureau of Labor Statistics; Treasury yields from the US Treasury (monthly averages); US GDP and core PCE from the Bureau of Economic Analysis (via DBnomics); the rupee from Yahoo Finance (month end); India CPI from MoSPI press releases (base 2024 from January 2026, base 2012 before, earlier years via the IMF); industrial production from MoSPI; RBI decisions and projections from rbi.org.in; meeting dates from rbi.org.in and federalreserve.gov. India's 10-year bond yield has no free automated source, so it is not shown. Not investment advice.";
   }
   seg('ec-bank', (v) => { bank = v; if (E) paintCal(); });
