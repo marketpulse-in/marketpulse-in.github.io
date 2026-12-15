@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="assets/fonts.css?v=202612072000">
-<link rel="stylesheet" href="assets/style.css?v=202612140400">
+<link rel="stylesheet" href="assets/style.css?v=202612152330">
 <script>
   try { const t = localStorage.getItem('mp-theme'); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch (e) {}
 </script>
@@ -69,6 +69,12 @@
     </div>
 
     <div class="kpis" id="ov-kpis"></div>
+
+    <div class="card wm-card">
+      <div class="card-head"><h2>World markets</h2><span class="note" id="ov-world-note">Loading…</span></div>
+      <p class="note wm-legend"><span class="wm-b wm-live">LIVE</span> moves every second (Hyperliquid perpetuals; India from the Angel One feed) · <span class="wm-b wm-delayed">1 MIN</span> open, official level about a minute behind (Yahoo Finance; some exchanges ~15 min) · <span class="wm-b wm-closed">CLOSED</span> last session's change. Day change vs the previous close; crypto vs 24 hours ago. Hover a tile for details.</p>
+      <div class="wm" id="ov-world"></div>
+    </div>
 
     <div class="grid g2">
       <div class="card">
@@ -979,5 +985,6 @@
 <script src="assets/strategy.js?v=202612140245"></script>
 <script src="assets/econ.js?v=202612152110"></script>
 <script src="assets/ticker.js?v=202612140030"></script>
+<script src="assets/world.js?v=202612152330"></script>
 </body>
 </html>

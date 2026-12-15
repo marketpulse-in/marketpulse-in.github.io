@@ -1,0 +1,38 @@
+# World markets heatmap on the Overview page (scripts/world.py -> `world` branch, a fresh snapshot every minute while
+# world markets trade, Sun ~20:00 UTC to Fri ~21:00 UTC; every 15 minutes at the weekend for crypto).
+# Each run loops ~5h50m and then dispatches its successor (GitHub's cron is not reliable for this repo; it stays as a backup).
+# Per-second moves come from Hyperliquid straight in the browser (assets/world.js); this job only supplies official levels.
+name: World markets
+on:
+  schedule:
+    - cron: '23 */3 * * *'
+  workflow_dispatch:
+    inputs:
+      once:
+        description: 'One snapshot only (no loop)'
+        type: boolean
+        default: false
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: world
+  cancel-in-progress: false
+jobs:
+  world:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Publish world markets every minute
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ONCE: ${{ inputs.once && '1' || '' }}
+        run: |
+          git config user.name "marketpulse world"; git config user.email "routine@users.noreply.github.com"
+          START=$(date +%s)
+          if [[ "$ONCE" == 1 ]]; then END=$(( START + 30 )); else END=$(( START + 350 * 60 )); fi
+          timeout $(( END - START + 120 )) python3 -I scripts/world.py "$END" || echo "WARN: world.py exited $?"
+          if [[ "$ONCE" != 1 ]]; then gh workflow run world.yml --ref main && echo "chained next run"; fi
