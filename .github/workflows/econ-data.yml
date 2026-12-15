@@ -1,0 +1,31 @@
+# Economy page data (scripts/econ_data.py -> data/econ.json): FRED, MOSPI and the RBI / FOMC calendar in scripts/econ_events.json.
+name: Economy data
+on:
+  schedule:
+    - cron: '0 2 * * *'     # 07:30 IST (US releases from the previous evening are in)
+    - cron: '30 13 * * *'   # 19:00 IST (Indian releases at 16:00 IST are in)
+  push:
+    branches: [main]
+    paths: [scripts/econ_events.json, scripts/econ_data.py]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: econ-data
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Update and commit
+        run: |
+          git config user.name "marketpulse econ data"; git config user.email "routine@users.noreply.github.com"
+          python3 -I scripts/econ_data.py
+          git add data/econ.json
+          git diff --cached --quiet && exit 0
+          git commit -qm "econ data: $(TZ=Asia/Kolkata date '+%Y-%m-%d %H:%M') IST"
+          for i in 1 2 3; do git push -q origin HEAD:main && exit 0; sleep 5; git pull -q --rebase origin main || { git rebase --abort; exit 1; }; done
