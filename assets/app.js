@@ -1271,57 +1271,122 @@
   }
 
   // ---------------------------------------------------------------- Deals
+  // Daily / Weekly. Trades per session come from the `deals` branch (scripts/deals_data.py, NSE's files saved every
+  // evening by .github/workflows/deals-data.yml); data/deals.json (latest day only) is the fallback until it loads.
+  const DEALS_RAW = 'https://raw.githubusercontent.com/marketpulse-in/marketpulse-in.github.io/deals/deals.json';
+  const monday = (d) => { const t = parseDay(d); t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7)); return t.toISOString().slice(0, 10); };
+  // weekly tops, as market-jobs weekly-report/gather.py: per stock + client + side, intraday round trips dropped,
+  // bulk rows that repeat a block trade dropped
+  function dealTops(rows) {
+    const out = {};
+    ['block', 'bulk'].forEach((kind) => {
+      const agg = new Map();
+      rows.filter((r) => r.kind === kind).forEach((r) => {
+        const side = String(r.side || '').toUpperCase(), k = `${r.symbol}|${r.client}|${side}`;
+        const a = agg.get(k) || { symbol: r.symbol, name: r.name, client: r.client, side, qty: 0, value_cr: 0, dates: new Set() };
+        a.qty += r.qty; a.value_cr += r.value_cr; a.dates.add(r.date); agg.set(k, a);
+      });
+      let L = [...agg.values()].map((a) => ({ ...a, value_cr: Math.round(a.value_cr * 100) / 100, dates: [...a.dates].sort() }));
+      const buy = new Set(L.filter((a) => a.side === 'BUY').map((a) => a.symbol + '|' + a.client));
+      const both = new Set(L.filter((a) => a.side === 'SELL' && buy.has(a.symbol + '|' + a.client)).map((a) => a.symbol + '|' + a.client));
+      L = L.filter((a) => !both.has(a.symbol + '|' + a.client));
+      if (kind === 'bulk') { const blk = new Set((out.block.all || []).map((a) => `${a.symbol}|${a.client}|${a.side}`)); L = L.filter((a) => !blk.has(`${a.symbol}|${a.client}|${a.side}`)); }
+      L.sort((x, y) => y.value_cr - x.value_cr);
+      out[kind] = { total: L.length, top: L.slice(0, 20), all: L };
+    });
+    return out;
+  }
+  let dealsUI = null;
+  async function loadDealsHist() {
+    try {
+      const r = await fetch(`${DEALS_RAW}?t=${Math.floor(Date.now() / 600000)}`, { cache: 'no-store' });
+      if (!r.ok) return;
+      const H = await r.json();
+      if (!H || !H.latest || !H.days || (D.deals && D.deals.date && H.latest < D.deals.date)) return;
+      D.dealsHist = H;
+      const wk = Object.keys(H.days).filter((d) => monday(d) === monday(H.latest)).flatMap((d) => H.days[d].map((x) => ({ date: d, ...x })));
+      D.deals = { date: H.latest, rows: H.days[H.latest], week: dealTops(wk) };   // also feeds the Overview KPI + block-deal teaser
+      try { renderDeals(); } catch (e) { console.error('renderDeals', e); }
+      if (D.market) { try { renderOverview(); } catch (e) { console.error('renderOverview', e); } }
+    } catch (e) { /* keep data/deals.json */ }
+  }
   function renderDeals() {
     const DL = D.deals;
     if (!DL || !DL.rows) { errMsg($('#dl-table'), 'Deals data is not available right now.'); return; }
-    const rows = DL.rows.map((r, i) => ({ date: DL.date, ...r, id: i }));
-    const total = d3.sum(rows, (r) => r.value_cr); const big = d3.greatest(rows, (r) => r.value_cr);
-    kpis($('#dl-kpis'), [
-      { k: `Total value, ${F.dayShort(DL.date)}`, v: '₹' + F.int(total) + ' cr', s: `${rows.length} trades` },
-      { k: 'Block deals', v: F.int(rows.filter((r) => r.kind === 'block').length), s: '₹' + F.int(d3.sum(rows.filter((r) => r.kind === 'block'), (r) => r.value_cr)) + ' cr' },
-      { k: 'Bulk deals', v: F.int(rows.filter((r) => r.kind === 'bulk').length), s: '₹' + F.int(d3.sum(rows.filter((r) => r.kind === 'bulk'), (r) => r.value_cr)) + ' cr' },
-      { k: 'Largest single trade', v: big ? '₹' + F.int(big.value_cr) + ' cr' : '—', s: big ? `${big.symbol} · ${big.side}` : '' },
-    ]);
-    $('#dl-date').textContent = `Trades reported on ${F.day(DL.date)}`;
-    const net = [...d3.rollup(rows, (v) => ({ buy: d3.sum(v.filter((r) => r.side === 'Buy'), (r) => r.value_cr), sell: d3.sum(v.filter((r) => r.side !== 'Buy'), (r) => r.value_cr), n: v.length, name: v[0].name }), (r) => r.symbol)]
-      .map(([symbol, o]) => ({ symbol, ...o, net: o.buy - o.sell })).sort((a, b) => Math.abs(b.net) - Math.abs(a.net)).slice(0, 12);
-    $('#dl-net-note').textContent = `Top 12 by size of net value, ${F.day(DL.date)}, ₹ crore`;
-    const kind = seg('dl-kind', () => paint()), side = seg('dl-side', () => paint());
-    const q = $('#dl-q');
-    chart($('#dl-net'), (node, w) => divBars(node, w, net, {
-      label: 'Net bulk and block deal value by stock', name: (d) => d.symbol, key: (d) => d.symbol, value: (d) => d.net,
-      fmt: (v) => (v > 0 ? '+' : '−') + F.int(Math.abs(v)), selected: net.some((d) => d.symbol === q.value.trim().toUpperCase()) ? q.value.trim().toUpperCase() : null,
-      tipTitle: (d) => d.name || d.symbol, tipRows: (d) => [['Bought', '₹' + F.inr(d.buy, 1) + ' cr'], ['Sold', '₹' + F.inr(d.sell, 1) + ' cr'], ['Net', '₹' + F.inr(d.net, 1) + ' cr'], ['Trades', String(d.n)]],
-      onClick: (d) => { q.value = q.value.trim().toUpperCase() === d.symbol ? '' : d.symbol; paint(); },
-    }));
-    const t = makeTable($('#dl-table'), [
-      { key: 'date', label: 'Date', fmt: (v) => (v ? F.dayShort(v) : '—') },
-      { key: 'kind', label: 'Type', fmt: (v) => (v === 'block' ? 'Block' : 'Bulk') },
-      { key: 'symbol', label: 'Symbol', fmt: (v) => { const b = el('button', 'linkish', v); b.type = 'button'; b.addEventListener('click', () => { q.value = q.value.trim().toUpperCase() === v ? '' : v; paint(); }); return b; } },
-      { key: 'name', label: 'Company', wrap: true },
-      { key: 'client', label: 'Client', wrap: true },
-      { key: 'side', label: 'Side', fmt: (v) => el('span', v === 'Buy' ? 'up' : 'down', v) },
-      { key: 'qty', label: 'Quantity', num: true, fmt: (v) => F.int(v) },
-      { key: 'price', label: 'Price ₹', num: true, fmt: (v) => F.inr(v) },
-      { key: 'value_cr', label: 'Value ₹ cr', num: true, fmt: (v) => F.inr(v) },
-    ], { sort: { key: 'value_cr', dir: -1 }, empty: 'No trades match these filters.' });
-    const paint = () => {
-      const s = q.value.trim().toLowerCase(), k = kind(), sd = side();
-      const f = rows.filter((r) => (!k || r.kind === k) && (!sd || r.side === sd) && (!s || [r.symbol, r.name, r.client].some((x) => String(x || '').toLowerCase().includes(s))));
+    const H = D.dealsHist && D.dealsHist.days ? D.dealsHist.days : { [DL.date]: DL.rows };
+    const sessions = Object.keys(H).sort().reverse();
+    if (!dealsUI) {
+      const U = dealsUI = { net: [], q: $('#dl-q'), daySel: $('#dl-day') };
+      U.period = seg('dl-period', () => { U.pick = null; U.picked = false; U.update(); });
+      U.kind = seg('dl-kind', () => U.paint()); U.side = seg('dl-side', () => U.paint());
+      U.daySel.addEventListener('change', () => { U.pick = U.daySel.value; U.picked = true; U.update(); });
+      U.q.addEventListener('input', () => U.paint());
+      chart($('#dl-net'), (node, w) => divBars(node, w, U.net, {
+        label: 'Net bulk and block deal value by stock', name: (d) => d.symbol, key: (d) => d.symbol, value: (d) => d.net,
+        fmt: (v) => (v > 0 ? '+' : '−') + F.int(Math.abs(v)), selected: U.net.some((d) => d.symbol === U.q.value.trim().toUpperCase()) ? U.q.value.trim().toUpperCase() : null,
+        tipTitle: (d) => d.name || d.symbol, tipRows: (d) => [['Bought', '₹' + F.inr(d.buy, 1) + ' cr'], ['Sold', '₹' + F.inr(d.sell, 1) + ' cr'], ['Net', '₹' + F.inr(d.net, 1) + ' cr'], ['Trades', String(d.n)]],
+        onClick: (d) => { U.q.value = U.q.value.trim().toUpperCase() === d.symbol ? '' : d.symbol; U.paint(); },
+      }));
+      U.table = makeTable($('#dl-table'), [
+        { key: 'date', label: 'Date', fmt: (v) => (v ? F.dayShort(v) : '—') },
+        { key: 'kind', label: 'Type', fmt: (v) => (v === 'block' ? 'Block' : 'Bulk') },
+        { key: 'symbol', label: 'Symbol', fmt: (v) => { const b = el('button', 'linkish', v); b.type = 'button'; b.addEventListener('click', () => { U.q.value = U.q.value.trim().toUpperCase() === v ? '' : v; U.paint(); }); return b; } },
+        { key: 'name', label: 'Company', wrap: true },
+        { key: 'client', label: 'Client', wrap: true },
+        { key: 'side', label: 'Side', fmt: (v) => el('span', v === 'Buy' ? 'up' : 'down', v) },
+        { key: 'qty', label: 'Quantity', num: true, fmt: (v) => F.int(v) },
+        { key: 'price', label: 'Price ₹', num: true, fmt: (v) => F.inr(v) },
+        { key: 'value_cr', label: 'Value ₹ cr', num: true, fmt: (v) => F.inr(v) },
+      ], { sort: { key: 'value_cr', dir: -1 }, empty: 'No trades match these filters.' });
+      const wcols = () => [
+        { key: 'dates', label: 'Date', get: (r) => (r.dates || []).slice().sort().pop() || '', fmt: (v, r) => (r && r.dates && r.dates.length ? r.dates.slice().sort().map((d) => F.dayShort(d)).join(', ') : (v ? F.dayShort(v) : '—')) },
+        { key: 'name', label: 'Company', get: (r) => r.name || r.symbol, wrap: true },
+        { key: 'client', label: 'Client', wrap: true },
+        { key: 'side', label: 'Side', fmt: (v) => { const x = String(v || '').toLowerCase(); return el('span', x === 'buy' ? 'up' : 'down', x === 'buy' ? 'Buy' : 'Sell'); } },
+        { key: 'value_cr', label: '₹ cr', num: true, fmt: (v) => F.inr(v, 1) },
+      ];
+      U.wkBlock = makeTable($('#dl-wk-block'), wcols(), { sort: { key: 'value_cr', dir: -1 }, limit: () => 15, empty: 'No block deals this week.' });
+      U.wkBulk = makeTable($('#dl-wk-bulk'), wcols(), { sort: { key: 'value_cr', dir: -1 }, limit: () => 15, empty: 'No bulk deals this week.' });
+    }
+    const U = dealsUI;
+    if (!U.picked) U.pick = null;   // newer data arrived: jump to the latest session unless a day was chosen
+    function update() {
+      const weekly = U.period() === 'week';
+      // the picker: sessions (daily) or weeks, newest first
+      const opts = weekly ? [...new Set(sessions.map(monday))] : sessions;
+      if (!U.pick || !opts.includes(U.pick)) U.pick = opts[0];
+      U.daySel.replaceChildren(...opts.map((d) => { const o = el('option', '', weekly ? `Week of ${F.dayShort(d)}` : F.day(d)); o.value = d; o.selected = d === U.pick; return o; }));
+      U.daySel.hidden = opts.length < 2;
+      const days = weekly ? sessions.filter((d) => monday(d) === U.pick).sort() : [U.pick];
+      U.rows = days.flatMap((d) => (H[d] || []).map((r, i) => ({ date: d, ...r, id: d + i })));
+      const rows = U.rows;
+      const span = weekly ? `week of ${F.dayShort(U.pick)}${days.length ? ` (${days.length} session${days.length > 1 ? 's' : ''})` : ''}` : F.dayShort(U.pick);
+      const total = d3.sum(rows, (r) => r.value_cr), big = d3.greatest(rows, (r) => r.value_cr);
+      kpis($('#dl-kpis'), [
+        { k: `Total value, ${span}`, v: '₹' + F.int(total) + ' cr', s: `${F.int(rows.length)} trades` },
+        { k: 'Block deals', v: F.int(rows.filter((r) => r.kind === 'block').length), s: '₹' + F.int(d3.sum(rows.filter((r) => r.kind === 'block'), (r) => r.value_cr)) + ' cr' },
+        { k: 'Bulk deals', v: F.int(rows.filter((r) => r.kind === 'bulk').length), s: '₹' + F.int(d3.sum(rows.filter((r) => r.kind === 'bulk'), (r) => r.value_cr)) + ' cr' },
+        { k: 'Largest single trade', v: big ? '₹' + F.int(big.value_cr) + ' cr' : '—', s: big ? `${big.symbol} · ${big.side}${weekly ? ' · ' + F.dayShort(big.date) : ''}` : '' },
+      ]);
+      $('#dl-date').textContent = weekly ? `Trades reported ${days.length ? F.dayShort(days[0]) + ' – ' + F.day(days[days.length - 1]) : 'this week'}` : `Trades reported on ${F.day(U.pick)}`;
+      U.net = [...d3.rollup(rows, (v) => ({ buy: d3.sum(v.filter((r) => r.side === 'Buy'), (r) => r.value_cr), sell: d3.sum(v.filter((r) => r.side !== 'Buy'), (r) => r.value_cr), n: v.length, name: v[0].name }), (r) => r.symbol)]
+        .map(([symbol, o]) => ({ symbol, ...o, net: o.buy - o.sell })).sort((a, b) => Math.abs(b.net) - Math.abs(a.net)).slice(0, 12);
+      $('#dl-net-note').textContent = `Top 12 by size of net value, ${weekly ? span : F.day(U.pick)}, ₹ crore`;
+      // largest deals of the chosen week (the week holding the chosen day in daily view)
+      const wkStart = weekly ? U.pick : monday(U.pick);
+      const T = D.dealsHist ? dealTops(sessions.filter((d) => monday(d) === wkStart).flatMap((d) => H[d].map((r) => ({ date: d, ...r })))) : (DL.week || {});
+      U.wkBlock.set((T.block || {}).top || []); U.wkBulk.set((T.bulk || {}).top || []);
+      $$('[data-page="deals"] .dl-wk-h').forEach((h) => { h.textContent = h.dataset.t + (wkStart !== monday(sessions[0]) ? ` (week of ${F.dayShort(wkStart)})` : ''); });
+      paint();
+    }
+    function paint() {
+      const s = U.q.value.trim().toLowerCase(), k = U.kind(), sd = U.side();
+      const f = (U.rows || []).filter((r) => (!k || r.kind === k) && (!sd || r.side === sd) && (!s || [r.symbol, r.name, r.client].some((x) => String(x || '').toLowerCase().includes(s))));
       $('#dl-count').textContent = `${F.int(f.length)} trades · ₹${F.int(d3.sum(f, (r) => r.value_cr))} cr`;
-      t.set(f); redraw($('#dl-net'));
-    };
-    q.addEventListener('input', paint); paint();
-    const wk = DL.week || {};
-    const wcols = () => [
-      { key: 'dates', label: 'Date', get: (r) => (r.dates || []).slice().sort().pop() || '', fmt: (v, r) => (r && r.dates && r.dates.length ? r.dates.slice().sort().map((d) => F.dayShort(d)).join(', ') : (v ? F.dayShort(v) : '—')) },
-      { key: 'name', label: 'Company', get: (r) => r.name || r.symbol, wrap: true },
-      { key: 'client', label: 'Client', wrap: true },
-      { key: 'side', label: 'Side', fmt: (v) => { const s = String(v || '').toLowerCase(); return el('span', s === 'buy' ? 'up' : 'down', s === 'buy' ? 'Buy' : 'Sell'); } },
-      { key: 'value_cr', label: '₹ cr', num: true, fmt: (v) => F.inr(v, 1) },
-    ];
-    makeTable($('#dl-wk-block'), wcols(), { sort: { key: 'value_cr', dir: -1 }, limit: () => 15, empty: 'No block deals this week.' }).set((wk.block || {}).top || []);
-    makeTable($('#dl-wk-bulk'), wcols(), { sort: { key: 'value_cr', dir: -1 }, limit: () => 15, empty: 'No bulk deals this week.' }).set((wk.bulk || {}).top || []);
+      U.table.set(f); redraw($('#dl-net'));
+    }
+    U.update = update; U.paint = paint;
+    update();
   }
 
   // ---------------------------------------------------------------- F&O
@@ -1791,6 +1856,7 @@
     if (current === 'skew') renderSkew();
     if (current === 'cash') renderCash();
     refreshLive().then(refreshTick);
+    loadDealsHist();
   }
   // shared with assets/backtest.js
   window.MP = { $, $$, el, ok, F, signCls, chart, redraw, svgFor, measure, yAxisLeft, lineChart, makeTable, seg, kpis, tipShow, tipHide, BASE, parseDay, feedOpen };

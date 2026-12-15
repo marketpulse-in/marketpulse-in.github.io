@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="assets/fonts.css?v=202612072000">
-<link rel="stylesheet" href="assets/style.css?v=202612160000">
+<link rel="stylesheet" href="assets/style.css?v=202612160030">
 <script>
   try { const t = localStorage.getItem('mp-theme'); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch (e) {}
 </script>
@@ -467,7 +467,11 @@
     <div class="page-head">
       <span class="eyebrow">Bulk &amp; block deals</span>
       <h1>Big trades on NSE</h1>
-      <p class="lede">Block deals are single trades of ₹10 cr or more in a special window. Bulk deals are trades where one client dealt more than 0.5% of a company's shares in a day. Both are reported by NSE every evening.</p>
+      <p class="lede">Block deals are single trades of ₹10 cr or more in a special window. Bulk deals are trades where one client dealt more than 0.5% of a company's shares in a day. Both are reported by NSE every evening. Switch between a single session and the whole week.</p>
+    </div>
+    <div class="controls dl-period">
+      <div class="seg" id="dl-period" role="group" aria-label="Period"><button type="button" data-v="day" aria-pressed="true">Daily</button><button type="button" data-v="week" aria-pressed="false">Weekly</button></div>
+      <select id="dl-day" aria-label="Session or week"></select>
     </div>
     <div class="kpis" id="dl-kpis"></div>
     <div class="card">
@@ -487,12 +491,12 @@
     </div>
     <div class="grid g2">
       <div class="card">
-        <div class="card-head"><h2>Week's largest block deals</h2></div>
+        <div class="card-head"><h2 class="dl-wk-h" data-t="Week's largest block deals">Week's largest block deals</h2></div>
         <p class="note">Intraday round trips (a client buying and selling the same stock) removed.</p>
         <div class="tbl-wrap short"><table id="dl-wk-block"></table></div>
       </div>
       <div class="card">
-        <div class="card-head"><h2>Week's largest bulk deals</h2></div>
+        <div class="card-head"><h2 class="dl-wk-h" data-t="Week's largest bulk deals">Week's largest bulk deals</h2></div>
         <p class="note">Intraday round trips removed.</p>
         <div class="tbl-wrap short"><table id="dl-wk-bulk"></table></div>
       </div>
@@ -975,7 +979,7 @@
 <div id="tip" hidden></div>
 
 <script src="assets/vendor/d3.min.js?v=7.8.5"></script>
-<script src="assets/app.js?v=202612160000"></script>
+<script src="assets/app.js?v=202612160030"></script>
 <script src="assets/backtest.js?v=202612091500"></script>
 <script src="assets/ipo.js?v=202612102200"></script>
 <script src="assets/orderflow.js?v=202612141215"></script>

@@ -1,0 +1,38 @@
+# Bulk & block deals page: saves NSE's daily bulk.csv / block.csv (NSE only serves the latest day) and rebuilds deals.json
+# for the Daily / Weekly views (scripts/deals_data.py -> `deals` branch, one force-pushed commit, no Pages build).
+# NSE posts the files in the evening; several runs so a late or missed post is still picked up.
+name: Deals data
+on:
+  schedule:
+    - cron: '0 13,14,15,17 * * 1-5'   # 18:30, 19:30, 20:30, 22:30 IST
+    - cron: '30 3 * * 2-6'            # 09:00 IST next morning (backup)
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: deals
+  cancel-in-progress: false
+jobs:
+  deals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Fetch, rebuild and publish
+        run: |
+          set -eu
+          git config user.name "marketpulse deals"; git config user.email "routine@users.noreply.github.com"
+          W=$(mktemp -d)
+          # a separate work tree + index: only the deals files go into the branch's commit
+          export GIT_DIR="$GITHUB_WORKSPACE/.git" GIT_WORK_TREE="$W" GIT_INDEX_FILE="$RUNNER_TEMP/deals.index"
+          cd "$W"
+          old=""
+          if git fetch -q --depth 1 origin deals 2>/dev/null; then git read-tree origin/deals && git checkout-index -a -f; old=$(git rev-parse 'origin/deals^{tree}'); fi
+          python3 -I "$GITHUB_WORKSPACE/scripts/deals_data.py" "$W"
+          rm -f "$GIT_INDEX_FILE"; git add -A -f .
+          tree=$(git write-tree)
+          if [[ "$tree" == "$old" ]]; then echo "no change"; exit 0; fi
+          commit=$(git commit-tree "$tree" -m "deals: $(TZ=Asia/Kolkata date '+%Y-%m-%d %H:%M') IST")
+          git push -q -f origin "$commit:refs/heads/deals" && echo "published"

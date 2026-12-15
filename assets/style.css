@@ -571,3 +571,4 @@ html body .sym-dlg .fn-tbl th { text-transform: none; letter-spacing: normal; }
   .wm-key { margin-left: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .wm-t.wm-live::after { animation: none; } }
+.dl-period { margin-bottom: 14px; }
