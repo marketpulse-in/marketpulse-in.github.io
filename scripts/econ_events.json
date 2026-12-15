@@ -522,5 +522,24 @@
    "url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
   },
   "schedule_note": "Dates after the next meeting are tentative until confirmed at the meeting before. * = with economic projections (dot plot). Next after 2027: 25–26 January 2028."
+ },
+ "in_cpi": {
+  "_note": "India CPI inflation, % y/y, combined, from MoSPI press releases (base 2012 until Dec 2025, base 2024 from Jan 2026). Add each month's print (released around the 12th). Feb 2026 to fill in.",
+  "2025-07-01": 1.55,
+  "2025-08-01": 2.07,
+  "2025-09-01": 1.54,
+  "2025-10-01": 0.25,
+  "2025-11-01": 0.71,
+  "2025-12-01": 1.33,
+  "2026-01-01": 2.75,
+  "2026-03-01": 3.4,
+  "2026-04-01": 3.48,
+  "2026-05-01": 3.93,
+  "2026-06-01": 4.38,
+  "2026-07-01": 4.45,
+  "2026-08-01": 4.83,
+  "2026-09-01": 5.54,
+  "2026-10-01": 6.09,
+  "2026-11-01": 6.17
  }
 }

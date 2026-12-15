@@ -13,7 +13,7 @@
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../../assets/fonts.css?v=202612072000">
 <link rel="stylesheet" href="../../assets/style.css?v=202612140400">
-<link rel="stylesheet" href="theme.css?v=1797190674">
+<link rel="stylesheet" href="theme.css?v=1797341632">
 <script>
   try { const t = localStorage.getItem('mp-theme'); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch (e) {}
 </script>
@@ -45,6 +45,7 @@
       <a href="#fno">F&amp;O positioning</a>
       <a href="#orderflow">Order flow</a>
       <a href="#skew">Volatility skew</a>
+      <a href="#economy">Economy</a>
       <a href="#mcx">MCX commodities</a>
       <a href="#ipo">IPOs &amp; GMP</a>
       <a href="#backtest">Backtest</a>
@@ -592,6 +593,40 @@
     </div>
     <p class="note" id="sk-foot"></p>
   </section>
+  <section class="page" data-page="economy" hidden>
+    <div class="page-head">
+      <span class="eyebrow">Economy</span>
+      <h1>India and US economy</h1>
+      <p class="lede">Interest rates, inflation, growth, jobs, bond yields and the rupee for India and the US, with the RBI and Federal Reserve meeting calendar and every decision.</p>
+      <p class="note" id="ec-updated">Loading…</p>
+    </div>
+    <div class="kpis" id="ec-kpis"></div>
+    <div class="card">
+      <div class="card-head"><h2>RBI and Fed meeting calendar</h2><span class="note">Decision times in IST</span></div>
+      <div class="ec-next" id="ec-next"></div>
+      <div class="controls">
+        <div class="seg" id="ec-bank" role="group" aria-label="Central bank"><button type="button" data-v="" aria-pressed="true">Both</button><button type="button" data-v="RBI">RBI MPC</button><button type="button" data-v="Fed">Fed FOMC</button></div>
+        <div class="seg" id="ec-when" role="group" aria-label="Meetings"><button type="button" data-v="all" aria-pressed="true">All</button><button type="button" data-v="up">Upcoming</button><button type="button" data-v="past">Past</button></div>
+      </div>
+      <div class="tbl-wrap"><table id="ec-cal"></table></div>
+      <p class="note" id="ec-cal-note"></p>
+    </div>
+    <div class="controls"><div class="seg" id="ec-range" role="group" aria-label="Period"><button type="button" data-v="3">3Y</button><button type="button" data-v="5" aria-pressed="true">5Y</button><button type="button" data-v="10">10Y</button><button type="button" data-v="0">Since 2000</button></div></div>
+    <div class="grid g2">
+      <div class="card"><div class="card-head"><h2>Policy rates</h2><span class="note">RBI repo vs Fed funds (upper bound)</span></div><div class="legend" id="ec-lg-rates"></div><div class="chart" id="ec-rates" style="min-height:260px"></div></div>
+      <div class="card"><div class="card-head"><h2>Inflation</h2><span class="note">% year on year; dashed: RBI 4% and Fed 2% targets</span></div><div class="legend" id="ec-lg-infl"></div><div class="chart" id="ec-infl" style="min-height:260px"></div></div>
+      <div class="card"><div class="card-head"><h2>Government bond yields</h2><span class="note">10-year, monthly</span></div><div class="legend" id="ec-lg-yld"></div><div class="chart" id="ec-yld" style="min-height:260px"></div></div>
+      <div class="card"><div class="card-head"><h2>Rupee</h2><span class="note">Rupees per US dollar (higher = weaker rupee)</span></div><div class="legend" id="ec-lg-inr"></div><div class="chart" id="ec-inr" style="min-height:260px"></div></div>
+      <div class="card"><div class="card-head"><h2>Growth</h2><span class="note">India industrial production (% y/y) and US GDP (% q/q annualised)</span></div><div class="legend" id="ec-lg-gr"></div><div class="chart" id="ec-gr" style="min-height:260px"></div></div>
+      <div class="card"><div class="card-head"><h2>US jobs</h2><span class="note">Unemployment rate, %</span></div><div class="legend" id="ec-lg-jobs"></div><div class="chart" id="ec-jobs" style="min-height:260px"></div></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>All indicators</h2><span class="note">Latest release, the one before, and the source</span></div>
+      <div class="tbl-wrap"><table id="ec-tbl"></table></div>
+    </div>
+    <p class="note" id="ec-foot"></p>
+  </section>
+
   <section class="page" data-page="mcx" hidden>
     <div class="page-head">
       <span class="eyebrow">MCX commodities</span>
@@ -938,15 +973,16 @@
 
 <script>window.MP_BASE = "../../";</script>
 <script src="../../assets/vendor/d3.min.js?v=7.8.5"></script>
-<script src="../../assets/app.js?v=202612141810"></script>
+<script src="../../assets/app.js?v=202612151900"></script>
 <script src="../../assets/backtest.js?v=202612091500"></script>
 <script src="../../assets/ipo.js?v=202612102200"></script>
 <script src="../../assets/orderflow.js?v=202612141215"></script>
 <script src="../../assets/chart.js?v=202612140400"></script>
 <script src="../../assets/paper.js?v=202612141140"></script>
 <script src="../../assets/strategy.js?v=202612140245"></script>
+<script src="../../assets/econ.js?v=202612152030"></script>
 <script src="../../assets/ticker.js?v=202612140030"></script>
-<script src="extra.js?v=1797190674"></script>
-<script src="../common.js?v=1797190674"></script>
+<script src="extra.js?v=1797341632"></script>
+<script src="../common.js?v=1797341632"></script>
 </body>
 </html>

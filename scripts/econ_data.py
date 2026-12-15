@@ -2,8 +2,8 @@
 """Economy page data: data/econ.json. Stdlib only; run daily by .github/workflows/econ-data.yml.
 
 Sources (all free, no key):
-  FRED (St. Louis Fed) CSV downloads: US policy rate, inflation, jobs, growth, yields; USD/INR; India 10-year yield and CPI
-    (OECD series on FRED).
+  New York Fed (Fed target range), BLS (US CPI, jobs), US Treasury (yields), BEA via DBnomics (GDP, core PCE),
+    Yahoo Finance (USD/INR), IMF via DBnomics + MoSPI press releases kept in econ_events.json (India CPI).
   MOSPI API (api.mospi.gov.in): India IIP (industrial production) growth, WPI.
   scripts/econ_events.json (hand-maintained): RBI repo decisions and the RBI / FOMC meeting schedules.
 Each series is optional: one that fails or comes back stale is left out (the page shows what it has).
@@ -16,7 +16,7 @@ EVENTS = os.path.join(ROOT, "scripts", "econ_events.json")
 UA = {"User-Agent": "Mozilla/5.0 (marketpulse econ data)"}
 
 
-def get(url, tries=2, timeout=25):
+def get(url, tries=3, timeout=40):
     for i in range(tries):
         t0 = time.time()
         try:
@@ -86,6 +86,70 @@ def mospi(path):
         page += 1
 
 
+def dbn(sid):
+    """DBnomics series (public mirror of BEA, Fed, IMF...) -> [(YYYY-MM-01, v)]; quarterly periods map to their first month."""
+    j = json.loads(get(f"https://api.db.nomics.world/v22/series/{sid}?observations=1&format=json"))
+    d = j["series"]["docs"][0]
+    out = []
+    for p, v in zip(d["period"], d["value"]):
+        if v in (None, "NA") or v != v:
+            continue
+        if "-Q" in p:
+            y, q = p.split("-Q"); p = f"{y}-{(int(q) - 1) * 3 + 1:02d}"
+        out.append((p[:7] + "-01", float(v)))
+    if not out:
+        raise ValueError(f"{sid}: empty")
+    return out
+
+
+def bls_get(ids):
+    """BLS public API v1 (no key; 25 queries a day, 10 years each): monthly values since 1998."""
+    out = {i: {} for i in ids}
+    y1 = dt.date.today().year
+    for a in range(1998, y1 + 1, 10):
+        body = json.dumps({"seriesid": ids, "startyear": str(a), "endyear": str(min(a + 9, y1))}).encode()
+        req = urllib.request.Request("https://api.bls.gov/publicAPI/v1/timeseries/data/", data=body, headers={**UA, "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            j = json.load(r)
+        if j.get("status") != "REQUEST_SUCCEEDED":
+            raise RuntimeError(f"BLS: {j.get('status')} {j.get('message')}")
+        for s in j["Results"]["series"]:
+            for x in s["data"]:
+                if x["period"].startswith("M") and x["period"] != "M13" and x["value"] not in ("-", ""):
+                    out[s["seriesID"]][f"{x['year']}-{x['period'][1:]}-01"] = float(x["value"])
+        print(f"  BLS {a}-{min(a + 9, y1)} ok", flush=True)
+    return {i: sorted(v.items()) for i, v in out.items()}
+
+
+def treasury():
+    """US Treasury daily par yield curve CSVs (one per year since 2000) -> monthly averages per tenor."""
+    acc = {}
+    for y in range(2000, dt.date.today().year + 1):
+        t = get(f"https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/{y}/all"
+                f"?type=daily_treasury_yield_curve&field_tdr_date_value={y}&page&_format=csv")
+        rows = list(csv.reader(io.StringIO(t)))
+        head = rows[0]
+        for r in rows[1:]:
+            m, d, yy = r[0].split("/")
+            key = f"{yy}-{m}-01"
+            for col in ("10 Yr", "2 Yr"):
+                if col in head:
+                    v = r[head.index(col)]
+                    if v:
+                        acc.setdefault(col, {}).setdefault(key, []).append(float(v))
+    return {c: sorted((k, round(sum(v) / len(v), 2)) for k, v in m.items()) for c, m in acc.items()}
+
+
+def yahoo_inr():
+    j = json.loads(get("https://query1.finance.yahoo.com/v8/finance/chart/INR=X?range=max&interval=1mo"))
+    r = j["chart"]["result"][0]
+    out = {}
+    for ts, c in zip(r["timestamp"], r["indicators"]["quote"][0]["close"]):
+        if c:
+            out[dt.datetime.utcfromtimestamp(ts).strftime("%Y-%m-01")] = round(c, 3)
+    return sorted(out.items())
+
+
 MON = {m: i for i, m in enumerate(["January", "February", "March", "April", "May", "June", "July", "August", "September",
                                     "October", "November", "December"], 1)}
 
@@ -105,27 +169,56 @@ def main():
         except Exception as e:
             warn.append(f"{key}: {type(e).__name__}: {str(e)[:120]}")
 
-    F = lambda sid: f"https://fred.stlouisfed.org/series/{sid}"
-    # ---- United States
-    def fed_upper():   # target range upper bound since Dec 2008, single target before
-        old = [p for p in fred("DFEDTAR", "1999-01-01") if p[0] < "2008-12-16"]
-        return monthly(old + fred("DFEDTARU", "2008-12-16"))
-    put("us_fed", fed_upper, "Fed funds target (upper bound), %", F("DFEDTARU"), 60)
-    put("us_cpi", lambda: yoy(monthly(fred("CPIAUCSL", "1998-01-01"))), "US CPI inflation, % y/y", F("CPIAUCSL"), 120)
-    put("us_core_cpi", lambda: yoy(monthly(fred("CPILFESL", "1998-01-01"))), "US core CPI, % y/y", F("CPILFESL"), 120)
-    put("us_core_pce", lambda: yoy(monthly(fred("PCEPILFE", "1998-01-01"))), "US core PCE, % y/y (Fed's target measure)", F("PCEPILFE"), 150)
-    put("us_unemp", lambda: monthly(fred("UNRATE")), "US unemployment rate, %", F("UNRATE"), 120)
-    put("us_payrolls", lambda: diff(monthly(fred("PAYEMS", "1998-12-01"))), "US payrolls, change in thousands", F("PAYEMS"), 120)
-    put("us_gdp", lambda: fred("A191RL1Q225SBEA"), "US real GDP growth, % q/q annualised", F("A191RL1Q225SBEA"), 240)
-    put("us_10y", lambda: monthly(fred("DGS10")), "US 10-year Treasury yield, %", F("DGS10"), 30)
-    put("us_2y", lambda: monthly(fred("DGS2")), "US 2-year Treasury yield, %", F("DGS2"), 30)
+    # ---- United States (official sources; FRED's CSV download refuses scripts)
+    FEDURL = "https://www.newyorkfed.org/markets/reference-rates/effr"
+    def fed_daily():   # [(day, lower, upper)] from the New York Fed's EFFR records (since March 2016)
+        j = json.loads(get(f"https://markets.newyorkfed.org/api/rates/unsecured/effr/search.json?startDate=2016-03-01&endDate={dt.date.today()}"))
+        return sorted((r["effectiveDate"], float(r["targetRateFrom"]), float(r["targetRateTo"])) for r in j["refRates"] if r.get("targetRateTo") is not None)
+    try:
+        FD = fed_daily()
+    except Exception as e:
+        FD = []
+        warn.append(f"fed: {type(e).__name__}: {str(e)[:120]}")
+    def fed_upper():
+        old = []
+        try:   # before March 2016: monthly effective rate (Fed H.15 via DBnomics)
+            old = [p for p in dbn("FED/H15/RIFSPFF_N.M") if p[0] < "2016-03-01"]
+        except Exception as e:
+            warn.append(f"fed history: {type(e).__name__}")
+        return old + monthly([(d, h) for d, _, h in FD])
+    put("us_fed", fed_upper, "Fed funds target (upper bound), %", FEDURL, 60)
+
+    BLSURL = "https://www.bls.gov/"
+    bls = {}
+    try:
+        bls = bls_get(["CUSR0000SA0", "CUSR0000SA0L1E", "LNS14000000", "CES0000000001"])
+    except Exception as e:
+        warn.append(f"bls: {type(e).__name__}: {str(e)[:120]}")
+    put("us_cpi", lambda: yoy(bls["CUSR0000SA0"]), "US CPI inflation, % y/y", BLSURL + "cpi/", 120)
+    put("us_core_cpi", lambda: yoy(bls["CUSR0000SA0L1E"]), "US core CPI, % y/y", BLSURL + "cpi/", 120)
+    put("us_unemp", lambda: bls["LNS14000000"], "US unemployment rate, %", BLSURL + "cps/", 120)
+    put("us_payrolls", lambda: diff(bls["CES0000000001"]), "US payrolls, change in thousands", BLSURL + "ces/", 120)
+    put("us_core_pce", lambda: yoy(dbn("BEA/NIPA-T20804/DPCCRG-M")), "US core PCE, % y/y (Fed's target measure)", "https://www.bea.gov/data/personal-consumption-expenditures-price-index-excluding-food-and-energy", 150)
+    put("us_gdp", lambda: dbn("BEA/NIPA-T10101/A191RL-Q"), "US real GDP growth, % q/q annualised", "https://www.bea.gov/data/gdp/gross-domestic-product", 240)
+    try:
+        TY = treasury()
+    except Exception as e:
+        TY = {}
+        warn.append(f"treasury: {type(e).__name__}: {str(e)[:120]}")
+    TURL = "https://home.treasury.gov/resource-center/data-chart-center/interest-rates"
+    put("us_10y", lambda: TY["10 Yr"], "US 10-year Treasury yield, % (monthly average)", TURL, 30)
+    put("us_2y", lambda: TY["2 Yr"], "US 2-year Treasury yield, % (monthly average)", TURL, 30)
     # ---- India
-    put("inr", lambda: monthly(fred("DEXINUS")), "Rupees per US dollar", F("DEXINUS"), 30)
-    put("in_10y", lambda: monthly(fred("INDIRLTLT01STM")), "India 10-year government bond yield, %", F("INDIRLTLT01STM"), 150)
-    for sid in ("INDCPALTT01IXOBM", "INDCPALTT01IXNBM", "INDCPIALLMINMEI"):   # OECD India CPI index (first that is current)
-        put("in_cpi", lambda sid=sid: yoy(monthly(fred(sid, "1998-01-01"))), "India CPI inflation, % y/y", F(sid), 150)
-        if "in_cpi" in S:
-            break
+    put("inr", yahoo_inr, "Rupees per US dollar (month end)", "https://finance.yahoo.com/quote/INR=X/", 30)
+    def in_cpi():
+        old = []
+        try:   # IMF IFS via DBnomics, to mid-2025 (base 2012)
+            old = dbn("IMF/IFS/M.IN.PCPI_PC_CP_A_PT")
+        except Exception as e:
+            warn.append(f"india cpi history: {type(e).__name__}")
+        man = {k: v for k, v in E.get("in_cpi", {}).items() if not k.startswith("_")}
+        return sorted({**dict((d, round(v, 2)) for d, v in old), **man}.items())
+    put("in_cpi", in_cpi, "India CPI inflation, % y/y", "https://www.mospi.gov.in/", 75)
 
     def iip():
         rows = mospi("iip/getIIPMonthly?type=General&base_year=2022-23")
@@ -165,15 +258,10 @@ def main():
         elif b in hold:
             x.update(bps=0, rate=next((m["rate"] for m in reversed(mv) if m["d"] < b), None))
         meet.append(x)
-    try:
-        daily = fred("DFEDTARU", "2025-12-01")
-        lo = dict(fred("DFEDTARL", "2025-12-01"))
-    except Exception as e:
-        daily, lo = [], {}
-        warn.append(f"fed daily: {e}")
-    def at(day):   # target range in force at the end of `day`
-        v = [p for p in daily if p[0] <= day]
-        return (lo.get(v[-1][0]), v[-1][1]) if v else (None, None)
+    def at(day):   # target range (lower, upper) in force at the end of `day` (New York Fed records)
+        v = [p for p in FD if p[0] <= day]
+        return (v[-1][1], v[-1][2]) if v else (None, None)
+    daily = FD
     for row in E["fed"]["schedule"]:
         a, b, sep = row[:3]
         x = {"bank": "Fed", "start": a, "end": b, "sep": sep}

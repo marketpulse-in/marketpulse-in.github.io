@@ -18,12 +18,13 @@
     fno: 'M12 3v18M5 8l7-5 7 5M5 16l7 5 7-5',
     orderflow: 'M4 6h10M4 12h16M4 18h7',
     skew: 'M3 20C8 20 9 4 12 4s4 16 9 16',
+    economy: 'M3 21h18M5 21V10l7-6 7 6v11M9 21v-6h6v6',
     mcx: 'M12 3l8 5v8l-8 5-8-5V8z',
     backtest: 'M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 7v5l3 2',
     about: 'M12 8h.01M11 12h1v5h1M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18',
   };
   const GROUPS = [
-    ['Markets', ['overview', 'live', 'markets', 'rotation', 'highs', 'dma']],
+    ['Markets', ['overview', 'live', 'markets', 'rotation', 'highs', 'dma', 'economy']],
     ['Companies', ['results', 'concalls', 'guidance', 'ipo']],
     ['Flows & derivatives', ['cash', 'deals', 'fno', 'orderflow', 'skew']],
     ['Commodities & tools', ['mcx', 'backtest']],
