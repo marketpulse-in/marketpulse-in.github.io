@@ -275,6 +275,29 @@ def apply_restore(paper, rs_book, path=os.path.join(os.path.dirname(os.path.absp
         return paper
     if paper.off or rs_book is None or paper.st.get("restore") == R["id"]:
         return paper
+    if "reset" in R:   # fresh trades: close every open intraday position (straddle, strangle, calendar) at its last
+        # mark in both books, forget today's entries and reopen today's entry window, so each strategy enters again now
+        day, why, now_s = R["reset"]["day"], R["reset"].get("reason", "closed for fresh trades"), dt.datetime.now(IST).isoformat(timespec="seconds")
+        if dt.datetime.now(IST).date().isoformat() != day:
+            return paper
+        n = 0
+        for b in (rs_book, paper.st):
+            if b.get("restore") == R["id"]:
+                continue
+            for x in [x for x in b.get("open") or [] if x["strategy"] != "ema"]:
+                for l in x["legs"]:
+                    l["exit"] = l["mark"]
+                x["closed"], x["reason"] = now_s, why
+                x["pnl"] = round(sum(l["side"] * (l["mark"] - l["entry"]) * l["qty"] for l in x["legs"]) + x.get("booked", 0.0), 2)
+                b["open"].remove(x); b.setdefault("trades", []).append(x); n += 1
+            for d in (b.get("done") or {}).values():
+                for k in [k for k, v in d.items() if v == day]:
+                    del d[k]
+            b["started"] = day   # the first-day entry window: entries allowed until 30 minutes before the exit time
+            b["restore"] = R["id"]
+        print(f"OK paper: reset ({R['id']}): closed {n} open intraday positions across both books; fresh entries today", flush=True)
+        paper.dirty = paper.event = True
+        return paper
     void = set(R.get("void") or [])
     note = {"reason": R.get("void_reason", "voided"), "at": dt.datetime.now(IST).isoformat(timespec="seconds")}
     if "history" not in R:   # void only: take the listed positions / trades out of both books, keep everything else

@@ -1,8 +1,8 @@
 {
- "id": "2026-12-14-void-gold",
- "note": "One-time repair (tick.py apply_restore). The Gold double calendar opened 14 Dec 09:15 IST entered its 29 Jan legs at mids of a very wide opening market (call 4,913.25, put 5,671.25 with futures at the strike), before the 10% entry-spread rule existed; its marks were not reliable either. Voided in both books, like the Silver calendar.",
- "void": [
-  "GOLD-calendar-1797219904"
- ],
- "void_reason": "voided: bad entry price (very wide market at the MCX open)"
+ "id": "2026-12-15-fresh-trades",
+ "note": "One-time reset (tick.py apply_restore, user request 15 Dec 2026): after the delta-adjustment change (straddle re-centres to ATM beyond +/-0.30, strangle adjusts beyond +/-0.20), every open straddle, strangle and calendar is closed at its last mark in both books and each strategy enters a fresh trade the same day. EMA positions are kept.",
+ "reset": {
+  "day": "2026-12-15",
+  "reason": "closed for fresh trades (new delta rules)"
+ }
 }
