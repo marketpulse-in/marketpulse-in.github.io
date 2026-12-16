@@ -918,9 +918,11 @@
         ivBox.append(iw);
       }
       box.replaceChildren(head, ivBox, el('h4', 'iv-h', 'Earnings calls'), wrap);
+      document.dispatchEvent(new CustomEvent('mp:cc-company', { detail: { sym: c.s, name: c.n, box, anchor: head } }));   // ccsum.js: meter + summaries
     };
     $('#cc-q').addEventListener('change', showCo); $('#cc-q').addEventListener('input', () => { if ($('#cc-q').value.includes(' — ')) showCo(); });
     showCo();
+    document.dispatchEvent(new CustomEvent('mp:cc-ready', { detail: { comps, pick: (s) => { const c = bySym.get(s); if (!c) return; $('#cc-q').value = `${c.s} — ${c.n}`; showCo(); box.closest('.card').scrollIntoView({ behavior: 'smooth', block: 'start' }); } } }));
     $('#cc-note').textContent = `${F.int(comps.length)} companies`;
     // latest transcripts (one small file per quarter)
     const qsel = $('#cc-qtr'); qsel.replaceChildren(...C.quarters.map(([q]) => { const o = el('option', null, q); o.value = q; return o; }));
@@ -930,6 +932,7 @@
       { key: 'n', label: 'Company', wrap: true },
       { key: 'seg', label: 'Size', fmt: (x) => sizeBadge(x) },
       { key: 'sec', label: 'Sector', wrap: true },
+      { key: 'sum', label: 'Summary', sort: false, wrap: true, fmt: (x, r) => (x ? (() => { const s = el('span', 'cs-one'); s.title = x.b; if (window.MP.toneBadge) s.append(window.MP.toneBadge(x.t), document.createTextNode(' ')); s.append(document.createTextNode(x.b)); return s; })() : el('span', 'note', '—')) },
       { key: 't', label: 'Transcript', sort: false, fmt: (x) => extLink(x, 'Transcript') },
       { key: 'iv', label: 'Latest interview', get: (r) => (r.iv ? r.iv.t : null), fmt: (x, r) => (r.iv ? ivLink(r.iv, true) : el('span', 'note', '—')) },
     ], { sort: { key: 'date', dir: -1 }, empty: 'No transcripts for this quarter yet.' });
@@ -939,9 +942,10 @@
       if (!qfiles.has(q)) qfiles.set(q, getJSON('cc/q-' + q, v).then((rows) => rows.map(([s2, date, t]) => { const c = bySym.get(s2) || { n: s2 }; return { s: s2, n: c.n, seg: c.seg, sec: c.sec, date, t: url(t), m: parseM(date) }; })));
       let rows; try { rows = await qfiles.get(q); } catch (e) { rows = []; }
       const { by } = await ivP;
+      const sums = window.MP.ccQuarter ? await window.MP.ccQuarter(q) : new Map();
       if (qsel.value !== q) return;
       const since = Date.now() - 30 * 864e5, only30 = $('#cc-iv30').checked;
-      rows = rows.map((r) => ({ ...r, iv: (by.get(r.s) || [])[0] || null }))
+      rows = rows.map((r) => ({ ...r, iv: (by.get(r.s) || [])[0] || null, sum: sums.get(r.s) || null }))
         .filter((r) => (!z || r.seg === z) && (!only30 || (r.iv && +r.iv.t >= since)));
       $('#cc-count').textContent = `${F.int(rows.length)} transcripts`; lt.set(rows);
     };
