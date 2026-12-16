@@ -1,0 +1,38 @@
+# Buybacks, OFS & M&A page (scripts/corpact.py -> `corpact` branch, one force-pushed commit, no Pages build).
+# Nightly rebuild at 21:45 IST (after OFS notices for the next day are out); the 2-hourly runs keep collecting NSE filings,
+# because NSE's announcement feed only holds the last ~12 hours.
+name: Corporate actions
+on:
+  schedule:
+    - cron: '15 16 * * *'     # 21:45 IST nightly rebuild
+    - cron: '40 */2 * * *'    # every 2 hours (NSE filings feed)
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: corpact
+  cancel-in-progress: false
+jobs:
+  corpact:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Collect, rebuild and publish
+        run: |
+          set -eu
+          git config user.name "marketpulse corpact"; git config user.email "routine@users.noreply.github.com"
+          W=$(mktemp -d)
+          export GIT_DIR="$GITHUB_WORKSPACE/.git" GIT_WORK_TREE="$W" GIT_INDEX_FILE="$RUNNER_TEMP/corpact.index"
+          cd "$W"
+          old=""
+          if git fetch -q --depth 1 origin corpact 2>/dev/null; then git read-tree origin/corpact && git checkout-index -a -f; old=$(git rev-parse 'origin/corpact^{tree}'); fi
+          timeout 900 python3 -I "$GITHUB_WORKSPACE/scripts/corpact.py" "$W"
+          rm -f "$GIT_INDEX_FILE"; git add -A -f .
+          tree=$(git write-tree)
+          if [[ "$tree" == "$old" ]]; then echo "no change"; exit 0; fi
+          commit=$(git commit-tree "$tree" -m "corpact: $(TZ=Asia/Kolkata date '+%Y-%m-%d %H:%M') IST")
+          for i in 1 2 3; do git push -q -f origin "$commit:refs/heads/corpact" && { echo "published"; exit 0; }; sleep 5; done
+          exit 1

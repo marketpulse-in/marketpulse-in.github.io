@@ -12,8 +12,8 @@
 <meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../../assets/fonts.css?v=202612072000">
-<link rel="stylesheet" href="../../assets/style.css?v=202612160030">
-<link rel="stylesheet" href="theme.css?v=1797356579">
+<link rel="stylesheet" href="../../assets/style.css?v=202612161500">
+<link rel="stylesheet" href="theme.css?v=1797405434">
 <script>
   try { const t = localStorage.getItem('mp-theme'); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch (e) {}
 </script>
@@ -48,6 +48,7 @@
       <a href="#economy">Economy</a>
       <a href="#mcx">MCX commodities</a>
       <a href="#ipo">IPOs &amp; GMP</a>
+      <a href="#corpact">Buybacks, OFS &amp; M&amp;A</a>
       <a href="#backtest">Backtest</a>
       <a href="#about">About</a>
     </nav>
@@ -764,6 +765,63 @@
     </div>
   </section>
 
+  <section class="page" data-page="corpact" hidden>
+    <div class="page-head">
+      <span class="eyebrow">Special situations</span>
+      <h1>Buybacks, offers for sale and M&amp;A</h1>
+      <p class="lede">Event-driven opportunities in listed Indian companies: share buybacks (with the premium over the market price), promoter and government stake sales through OFS (with the floor price against the close), and M&amp;A filings such as open offers, delistings, mergers and acquisitions.</p>
+      <p class="note" id="ca-updated">Loading…</p>
+    </div>
+    <div class="kpis" id="ca-kpis"></div>
+    <div class="controls">
+      <div class="seg" id="ca-view" role="group" aria-label="Section"><button type="button" data-v="bb" aria-pressed="true">Buybacks</button><button type="button" data-v="ofs">Offer for sale</button><button type="button" data-v="ma">M&amp;A</button></div>
+    </div>
+    <div id="ca-v-bb" class="grid">
+      <div class="controls">
+        <div class="seg" id="ca-bbtype" role="group" aria-label="Buyback type"><button type="button" data-v="" aria-pressed="true">All</button><button type="button" data-v="Tender offer">Tender offer</button><button type="button" data-v="Open market">Open market</button></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Open and upcoming buybacks</h2><span class="note" id="ca-n-bb"></span></div>
+        <div class="tbl-wrap short"><table id="ca-t-bb"></table></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Recently closed</h2><span class="note" id="ca-n-bbp"></span></div>
+        <div class="tbl-wrap"><table id="ca-t-bbp"></table></div>
+      </div>
+    </div>
+    <div id="ca-v-ofs" class="grid" hidden>
+      <div class="card">
+        <div class="card-head"><h2>OFS bidding now or coming up</h2><span class="note" id="ca-n-ofs"></span></div>
+        <div class="tbl-wrap short"><table id="ca-t-ofs"></table></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Past offers</h2><span class="note" id="ca-n-ofsp"></span></div>
+        <div class="tbl-wrap"><table id="ca-t-ofsp"></table></div>
+      </div>
+    </div>
+    <div id="ca-v-ma" class="grid" hidden>
+      <div class="controls">
+        <div class="seg" id="ca-macat" role="group" aria-label="Filing type"><button type="button" data-v="" aria-pressed="true">All</button><button type="button" data-v="Open offer">Open offers</button><button type="button" data-v="Delisting">Delisting</button><button type="button" data-v="Merger / scheme">Mergers &amp; schemes</button><button type="button" data-v="Acquisition">Acquisitions</button><button type="button" data-v="Divestment">Divestments</button><button type="button" data-v="Buyback">Buyback plans</button></div>
+        <div class="seg" id="ca-madays" role="group" aria-label="Period"><button type="button" data-v="7">7 days</button><button type="button" data-v="30" aria-pressed="true">30 days</button><button type="button" data-v="0">All</button></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>M&amp;A filings</h2><span class="note" id="ca-n-ma"></span></div>
+        <div class="tbl-wrap"><table id="ca-t-ma"></table></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Reading the tables</h2></div>
+      <ul class="notes">
+        <li><strong>Tender offer buyback</strong>: the company buys a fixed number of shares at a fixed price from shareholders who held on the <strong>record date</strong>. <strong>Buy by</strong> is the last trading day to buy and still be on the register (T+1 settlement; check exchange holidays). Only part of the shares you tender is usually accepted (the acceptance ratio), and the rest come back to you at the market price, so the premium shown is the best case, not the expected return. Small shareholders (holding up to ₹2 lakh on the record date) have their own reserved quota.</li>
+        <li><strong>Open-market buyback</strong>: the company buys on the exchange over weeks or months, at prices up to the <strong>max</strong> shown. There is no tender and no guaranteed premium; it mainly adds steady buying in the stock.</li>
+        <li><strong>Premium</strong> = buyback price ÷ latest NSE close − 1. <strong>Floor vs close</strong> = OFS floor price ÷ NSE close − 1 (negative = the seller is offering at a discount). Prices are the latest NSE end-of-day close; * marks the source site's price where the stock has no NSE quote.</li>
+        <li><strong>OFS (offer for sale)</strong>: a promoter or the government sells shares through the exchange's bidding window, non-retail one day and retail (bids up to ₹2 lakh) usually the next trading day. OFS are announced only a day ahead, after market hours, so check the page in the evening.</li>
+        <li><strong>M&amp;A filings</strong> are picked automatically from company announcements to NSE (acquisitions, mergers and schemes of arrangement, open offers, delistings, divestments, and board meetings called to consider a buyback), plus letters of offer for open offers filed with SEBI. Routine takeover-code shareholding disclosures are left out. Matching is done on words in the filing, so read the filing before acting. NSE's feed only goes back about 12 hours, so this list starts from 16 Dec 2026 and grows over time.</li>
+        <li>Buyback and OFS lists and dates come from <a href="https://www.chittorgarh.com/report/latest-buyback-issues-in-india/80/" target="_blank" rel="noopener">Chittorgarh</a> (click a name for its details there), filings from NSE and SEBI. Rebuilt every night around 9:45 pm IST, and during the day for new filings. For information only, not a recommendation to buy, tender or sell.</li>
+      </ul>
+    </div>
+  </section>
+
   <section class="page" data-page="backtest" hidden>
     <div class="page-head">
       <span class="eyebrow">Strategy lab</span>
@@ -952,6 +1010,7 @@
           <li><strong>Indices, breadth, sectors, rotation, F&amp;O</strong>: weekdays around 9:00 pm IST, week to date.</li>
           <li><strong>MCX volumes</strong>: each morning for the previous trading day.</li>
           <li><strong>IPOs &amp; GMP</strong>: every hour, 8 am to 11 pm IST, every day (from Investorgain).</li>
+          <li><strong>Buybacks, OFS &amp; M&amp;A</strong>: every night around 9:45 pm IST, plus every few hours during the day for new NSE filings (from Chittorgarh, NSE and SEBI).</li>
           <li><strong>Backtest prices</strong>: weekdays around 10 pm IST (indices from Yahoo Finance, MCX futures from Angel One).</li>
         </ul>
         <div class="tbl-wrap short"><table id="ab-status"></table></div>
@@ -991,9 +1050,10 @@
 
 <script>window.MP_BASE = "../../";</script>
 <script src="../../assets/vendor/d3.min.js?v=7.8.5"></script>
-<script src="../../assets/app.js?v=202612160100"></script>
+<script src="../../assets/app.js?v=202612161500"></script>
 <script src="../../assets/backtest.js?v=202612091500"></script>
 <script src="../../assets/ipo.js?v=202612102200"></script>
+<script src="../../assets/corpact.js?v=202612161500"></script>
 <script src="../../assets/orderflow.js?v=202612141215"></script>
 <script src="../../assets/chart.js?v=202612140400"></script>
 <script src="../../assets/paper.js?v=202612141140"></script>
@@ -1001,7 +1061,7 @@
 <script src="../../assets/econ.js?v=202612152110"></script>
 <script src="../../assets/ticker.js?v=202612160000"></script>
 <script src="../../assets/world.js?v=202612160000"></script>
-<script src="extra.js?v=1797356579"></script>
-<script src="../common.js?v=1797356579"></script>
+<script src="extra.js?v=1797405434"></script>
+<script src="../common.js?v=1797405434"></script>
 </body>
 </html>

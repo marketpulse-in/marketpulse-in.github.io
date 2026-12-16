@@ -300,6 +300,17 @@ td.hm-dn { background: color-mix(in srgb, var(--down) 14%, transparent); }
 td.hm-up-s { background: color-mix(in srgb, var(--up) 30%, transparent); }
 td.hm-dn-s { background: color-mix(in srgb, var(--down) 30%, transparent); }
 
+/* Buybacks, OFS & M&A page */
+.ca-name { font-weight: 600; color: var(--ink); text-decoration: none; }
+.ca-name:hover { text-decoration: underline; }
+.ca-co { font-weight: 600; }
+.ca-sym { font-size: 11px; }
+.ca-chg { font-size: 12px; }
+.ca-what { display: block; min-width: 260px; max-width: 520px; font-size: 13px; line-height: 1.4; }
+.badge.ca-tender { color: var(--s1); } .badge.ca-om { color: var(--s4); } .badge.ca-up { color: var(--s3); }
+.badge.ca-hot { color: var(--down); }
+#ca-v-bb > .controls, #ca-v-ma > .controls { margin: 0; }
+
 /* IPO page */
 .ipo-name { font-weight: 600; color: var(--ink); text-decoration: none; }
 .ipo-name:hover { text-decoration: underline; }

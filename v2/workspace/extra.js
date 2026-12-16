@@ -13,6 +13,7 @@
     concalls: 'M4 5h16v11H9l-5 4z',
     guidance: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
     ipo: 'M20 12v9H4v-9M2 7h20v5H2zM12 21V7',
+    corpact: 'M4 4l8 7 8-7M12 11v10M8 17l4 4 4-4',
     cash: 'M4 20h16M6 16V9M10 16V5M14 16v-6M18 16V7',
     deals: 'M7 7h10l-3-3M17 17H7l3 3',
     fno: 'M12 3v18M5 8l7-5 7 5M5 16l7 5 7-5',
@@ -25,7 +26,7 @@
   };
   const GROUPS = [
     ['Markets', ['overview', 'live', 'markets', 'rotation', 'highs', 'dma', 'economy']],
-    ['Companies', ['results', 'concalls', 'guidance', 'ipo']],
+    ['Companies', ['results', 'concalls', 'guidance', 'ipo', 'corpact']],
     ['Flows & derivatives', ['cash', 'deals', 'fno', 'orderflow', 'skew']],
     ['Commodities & tools', ['mcx', 'backtest']],
     ['', ['about']],
