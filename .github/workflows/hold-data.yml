@@ -1,6 +1,7 @@
 # Shareholding pattern for every NSE stock (scripts/hold_data.py), for the "Holding pattern" tab of the stock popup.
 # Source Screener.in, one request at a time; stalest-first, so the first pass over ~2,800 stocks spans several runs.
-# Kept on the `hold` branch as ONE force-pushed commit.
+# Kept on the `hold` branch as ONE force-pushed commit. earnings.json (scripts/earnings.py) is rebuilt from it each run
+# for the Earnings growth cards on the Sector rotation page.
 name: Shareholding data
 on:
   schedule:
@@ -27,6 +28,9 @@ jobs:
           git clone -q --depth 1 -b hold "https://github.com/${GITHUB_REPOSITORY}.git" hold 2>/dev/null || mkdir -p hold
           rm -rf hold/.git
           python3 -I scripts/hold_data.py hold
+      - name: Earnings growth by index and sector
+        continue-on-error: true
+        run: python3 -I scripts/earnings.py hold
       - name: Publish hold branch
         run: |
           cd hold

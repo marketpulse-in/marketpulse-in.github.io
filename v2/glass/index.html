@@ -12,8 +12,8 @@
 <meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../../assets/fonts.css?v=202612072000">
-<link rel="stylesheet" href="../../assets/style.css?v=202612161600">
-<link rel="stylesheet" href="theme.css?v=1797410789">
+<link rel="stylesheet" href="../../assets/style.css?v=202612191800">
+<link rel="stylesheet" href="theme.css?v=1797679804">
 <script>
   try { const t = localStorage.getItem('mp-theme'); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch (e) {}
 </script>
@@ -250,7 +250,7 @@
     <div class="page-head">
       <span class="eyebrow">Sector rotation</span>
       <h1>Where money is moving</h1>
-      <p class="lede">A relative rotation graph (RRG) against the Nifty 500. Right of centre means stronger than the market; above centre means that strength is improving. Sectors tend to move clockwise: Improving → Leading → Weakening → Lagging.</p>
+      <p class="lede">A relative rotation graph (RRG) against the Nifty 500, with earnings growth by sector further down. Right of centre means stronger than the market; above centre means that strength is improving. Sectors tend to move clockwise: Improving → Leading → Weakening → Lagging.</p>
     </div>
     <div class="card">
       <div class="controls">
@@ -276,6 +276,36 @@
     <div class="card">
       <div class="card-head"><h2>All series</h2><span class="note">Excess return = return minus Nifty 50's, in %</span></div>
       <div class="tbl-wrap"><table id="rt-table"></table></div>
+    </div>
+
+    <div class="page-head eg-head">
+      <span class="eyebrow">Earnings growth</span>
+      <h2>Are profits keeping up?</h2>
+      <p class="lede">Year-on-year growth in sales and net profit from quarterly results, for the whole index and for each sector inside it. Use it next to the rotation graph: price strength backed by earnings growth tends to last longer than strength without it.</p>
+    </div>
+    <div class="card" id="eg-card">
+      <div class="controls">
+        <div class="seg" id="eg-idx" role="group" aria-label="Index">
+          <button type="button" data-v="n50" aria-pressed="true">Nifty 50</button><button type="button" data-v="n100">Nifty 100</button><button type="button" data-v="mid">Midcap 150</button><button type="button" data-v="small">Smallcap 250</button>
+        </div>
+        <div class="seg" id="eg-metric" role="group" aria-label="Measure">
+          <button type="button" data-v="sales">Sales growth</button><button type="button" data-v="profit" aria-pressed="true">Profit growth</button>
+        </div>
+        <label class="check" id="eg-adj-wrap"><input type="checkbox" id="eg-adj"> Exclude one-offs</label>
+      </div>
+      <div class="kpis" id="eg-kpis"></div>
+      <div class="chart" id="eg-chart" style="min-height:260px"></div>
+      <p class="note" id="eg-note"></p>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>By sector</h2><span class="note" id="eg-sec-note"></span></div>
+      <div class="chart" id="eg-sectors" style="min-height:300px"></div>
+      <div class="tbl-wrap"><table id="eg-st"></table></div>
+    </div>
+    <div class="card" id="eg-co-card">
+      <div class="card-head"><h2>Companies</h2><div class="controls"><select id="eg-sector" aria-label="Sector"><option value="">All sectors</option></select></div></div>
+      <p class="note" id="eg-co-note"></p>
+      <div class="tbl-wrap"><table id="eg-ct"></table></div>
     </div>
   </section>
 
@@ -1065,9 +1095,10 @@
 <script src="../../assets/paper.js?v=202612141140"></script>
 <script src="../../assets/strategy.js?v=202612140245"></script>
 <script src="../../assets/econ.js?v=202612152110"></script>
+<script src="../../assets/earnings.js?v=202612191800"></script>
 <script src="../../assets/ticker.js?v=202612160000"></script>
 <script src="../../assets/world.js?v=202612160000"></script>
-<script src="extra.js?v=1797410789"></script>
-<script src="../common.js?v=1797410789"></script>
+<script src="extra.js?v=1797679804"></script>
+<script src="../common.js?v=1797679804"></script>
 </body>
 </html>
