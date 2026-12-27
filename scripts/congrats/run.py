@@ -146,7 +146,10 @@ for rk, c in CALLS.items():
 todo.sort(key=lambda t: (t[0], t[1]))
 seen = set(); n_ok = n_fail = 0
 log(f"{len(todo)} transcripts to fetch")
-for _, rk, x in todo[:3] if PROBE else todo:
+if PROBE:   # two exchange filings and two company-site links
+    bse = [t for t in todo if "bseindia.com" in t[2]["transcript"]]
+    todo = bse[:2] + [t for t in todo if t not in bse][:2]
+for _, rk, x in todo:
     if time.time() - T0 > REFRESH_S + FETCH_S:
         break
     k = (rk, cid(x["transcript"]))
@@ -170,7 +173,7 @@ for _, rk, x in todo[:3] if PROBE else todo:
     except Exception as e:
         base["status"] = "download failed"; base["error"] = f"{type(e).__name__}: {str(e)[:100]}"; n_fail += 1
     RES[k] = base
-    log(rk, u.get("nse"), x["quarter"], base["status"], f"analysts={base.get('analysts', '-')} congrats={base.get('congrats', '-')}")
+    log(rk, u.get("nse"), x["quarter"], base["status"], f"analysts={base.get('analysts', '-')} congrats={base.get('congrats', '-')}", base.get("error", ""), x["transcript"][:70] if PROBE else "")
     time.sleep(0.8)
 log(f"fetched {n_ok}, failed {n_fail}")
 save()
