@@ -30,7 +30,7 @@ jobs:
           REFRESH_MIN: '28'
           FETCH_MIN: '20'
         run: |
-          pip install -q pypdf==5.1.0
+          pip install -q --target scripts/congrats/.pydeps pypdf==5.1.0
           git clone -q --depth 1 -b congrats "https://github.com/${GITHUB_REPOSITORY}.git" state
           rm -rf state/.git
           python3 -I scripts/congrats/run.py state . ${{ inputs.probe && '--probe' || '' }}
