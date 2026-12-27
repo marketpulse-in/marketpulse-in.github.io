@@ -13,7 +13,7 @@
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../../assets/fonts.css?v=202612072000">
 <link rel="stylesheet" href="../../assets/style.css?v=202612191800">
-<link rel="stylesheet" href="theme.css?v=1797679804">
+<link rel="stylesheet" href="theme.css?v=1798356354">
 <script>
   try { const t = localStorage.getItem('mp-theme'); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch (e) {}
 </script>
@@ -39,6 +39,7 @@
       <a href="#dma">200-DMA</a>
       <a href="#results">Results calendar</a>
       <a href="#concalls">Concalls</a>
+      <a href="#congrats">Congratulations index</a>
       <a href="#guidance">Guidance changes</a>
       <a href="#cash">Cash market</a>
       <a href="#deals">Bulk &amp; block deals</a>
@@ -474,6 +475,40 @@
   </section>
 
   <!-- ================= DEALS ================= -->
+  <section class="page" data-page="congrats" hidden>
+    <div class="page-head">
+      <span class="eyebrow">Earnings calls</span>
+      <h1>Congratulations index: how often analysts praise results</h1>
+      <p class="lede">On every quarterly earnings call, we count the sell-side analysts who open their question with "congratulations" on the results. The index is the share of analysts on a call who did. It rises when results beat what the Street expected, and it is one read of analyst sentiment across every NSE-listed company that hosts calls.</p>
+      <p class="note" id="cg-updated">Loading…</p>
+    </div>
+    <div class="kpis" id="cg-kpis"></div>
+    <div class="card">
+      <div class="card-head"><h2>Across all companies, by quarter</h2><span class="note">Quarters with 30+ scored calls</span></div>
+      <div class="chart" id="cg-chart"></div>
+      <div class="legend"><span><i style="background:var(--s1)"></i>Share of analysts who congratulated</span><span><i style="background:var(--s2)"></i>Calls with at least one congratulation</span></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Company by company</h2><span class="count" id="cg-count"></span></div>
+      <div class="controls">
+        <select id="cg-period" aria-label="Quarter or fiscal year"></select>
+        <select id="cg-size" aria-label="Size"><option value="">All NSE-listed companies</option><option value="Large">Large (Nifty 100)</option><option value="Mid">Midcap 150</option><option value="Small">Smallcap 250</option><option value="Other">Outside the Nifty 500</option></select>
+        <div class="seg" id="cg-min" role="group" aria-label="Minimum analysts"><button type="button" data-v="2" aria-pressed="true">2+ analysts</button><button type="button" data-v="4">4+</button><button type="button" data-v="8">8+</button></div>
+      </div>
+      <div class="tbl-wrap"><table id="cg-table"></table></div>
+      <p class="note">Click a company for its price chart. "Change" is the move in index points against the previous quarter or year.</p>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>How it is counted</h2></div>
+      <ul class="note">
+        <li>Source: earnings-call transcripts filed with the exchanges, Q1 FY21 to the latest quarter, for every NSE-listed company in AMFI's market-cap list that hosts calls. Many smaller companies do not hold calls or file transcripts.</li>
+        <li>A congratulation is any word starting "congrat" in an analyst's turn. Management replies ("thank you for the congratulations") are excluded. Personal congratulations, such as on a new role or a retirement, are not counted.</li>
+        <li>Who is speaking is worked out automatically from the transcript layout, not checked by hand. On a 1,336-transcript test set, 94% of mentions were credited to analysts correctly.</li>
+        <li>Each company-quarter uses its results call, the one with the most analysts. A full-year figure pools every scored call in that year.</li>
+      </ul>
+    </div>
+  </section>
+
   <section class="page" data-page="guidance" hidden>
     <div class="page-head">
       <span class="eyebrow">Management guidance</span>
@@ -1085,8 +1120,9 @@
 
 <script>window.MP_BASE = "../../";</script>
 <script src="../../assets/vendor/d3.min.js?v=7.8.5"></script>
-<script src="../../assets/app.js?v=202612161600"></script>
+<script src="../../assets/app.js?v=202612271300"></script>
 <script src="../../assets/ccsum.js?v=202612161600"></script>
+<script src="../../assets/congrats.js?v=202612271300"></script>
 <script src="../../assets/backtest.js?v=202612091500"></script>
 <script src="../../assets/ipo.js?v=202612102200"></script>
 <script src="../../assets/corpact.js?v=202612161500"></script>
@@ -1098,7 +1134,7 @@
 <script src="../../assets/earnings.js?v=202612191800"></script>
 <script src="../../assets/ticker.js?v=202612160000"></script>
 <script src="../../assets/world.js?v=202612160000"></script>
-<script src="extra.js?v=1797679804"></script>
-<script src="../common.js?v=1797679804"></script>
+<script src="extra.js?v=1798356354"></script>
+<script src="../common.js?v=1798356354"></script>
 </body>
 </html>
