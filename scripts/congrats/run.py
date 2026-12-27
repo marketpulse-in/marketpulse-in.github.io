@@ -30,6 +30,7 @@ MON = {m: i for i, m in enumerate("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov D
 TX = lambda s: " ".join(html.unescape(re.sub("<[^>]+>", " ", s)).split())
 cid = lambda u: hashlib.md5(u.encode()).hexdigest()[:12]
 log = lambda *a: print(time.strftime("%H:%M:%S"), *a, flush=True)
+THROTTLED = [0]   # Screener 429 answers this run
 
 
 def quarter(date):
@@ -64,6 +65,8 @@ def get(url, binary=False, tries=3, timeout=40):
         except urllib.error.HTTPError as e:
             if e.code in (403, 404, 410):
                 raise
+            if e.code == 429:
+                THROTTLED[0] += 1
             time.sleep(60 * (t + 1) if e.code == 429 else 5)
         except Exception:
             if t == tries - 1:
@@ -112,7 +115,24 @@ def save():
 
 # ------------------------------------------------------------------ 1. refresh call lists, stalest first
 n_ref = n_new = 0
-order = sorted(U, key=lambda u: (CALLS.get(u["rank"], {}).get("refreshed") or ""))
+def age_days(rk):
+    t = CALLS.get(rk, {}).get("refreshed")
+    return (time.time() - time.mktime(time.strptime(t[:16], "%Y-%m-%d %H:%M"))) / 86400 if t else 999
+
+
+def priority(u):
+    """0 = hosts calls but this quarter's call not seen yet (every 3 days), 1 = other hosts (14 days), 2 = never hosts (30 days)"""
+    qs = {c.get("quarter") for c in CALLS.get(u["rank"], {}).get("calls", [])}
+    hosts = bool(qs & set(W[:6])); a = age_days(u["rank"])
+    if hosts and W[0] not in qs:
+        return 0 if a >= 3 else 9
+    if hosts:
+        return 1 if a >= 14 else 9
+    return 2 if a >= 30 else 9
+
+
+order = sorted((u for u in U if priority(u) < 9), key=lambda u: (priority(u), -age_days(u["rank"])))
+log("due for a call-list check:", {k: sum(1 for u in U if priority(u) == k) for k in (0, 1, 2)}, "(0 = awaiting this quarter's call, 1 = other hosts, 2 = no calls)")
 for u in order[:3] if PROBE else order:
     if time.time() - T0 > REFRESH_S:
         break
@@ -131,7 +151,7 @@ for u in order[:3] if PROBE else order:
         log("screener failed", u["nse"], type(e).__name__, str(e)[:80])
         CALLS.setdefault(u["rank"], {"calls": []})["refreshed"] = time.strftime("%Y-%m-%d %H:%M")   # try others first next time
     time.sleep(PAUSE)
-log(f"refreshed {n_ref} call lists, {n_new} new transcript links")
+log(f"refreshed {n_ref} call lists, {n_new} new transcript links, Screener throttled {THROTTLED[0]} times")
 
 # ------------------------------------------------------------------ 2. download + score new transcripts
 byrank = {u["rank"]: u for u in U}

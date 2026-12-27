@@ -1,11 +1,12 @@
 # Congratulations index (#congrats page): refreshes earnings-call lists on Screener, downloads and scores new
 # transcripts (scripts/congrats/run.py, regex scoring, no AI model) and rebuilds data/congrats.json on main.
 # State (company list, call lists, per-call scores; no transcript text) is the `congrats` branch, ONE force-pushed commit.
-# Runs at 04:30 IST, clear of the Screener runs in hold-data.yml (12:00 and 01:00 IST).
+# Runs at 04:30 and 16:30 IST, clear of the Screener runs in hold-data.yml (12:00 and 01:00 IST).
 name: Congratulations index
 on:
   schedule:
     - cron: '0 23 * * *'     # 04:30 IST
+    - cron: '0 11 * * *'     # 16:30 IST
   workflow_dispatch:
     inputs:
       probe:
